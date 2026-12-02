@@ -228,7 +228,7 @@ int ConfigCenter::Load(LoadMode mode) {
       strlen(signal_server_host_value) > 0) {
     signal_server_host_ = signal_server_host_value;
   } else {
-    signal_server_host_ = "";
+    signal_server_host_ = kBuiltinSelfHostedHost;
   }
   const char* signal_server_port_value =
       ini_->GetValue(section_, "signal_server_port", nullptr);
@@ -237,7 +237,7 @@ int ConfigCenter::Load(LoadMode mode) {
     signal_server_port_ =
         static_cast<int>(ini_->GetLongValue(section_, "signal_server_port", 0));
   } else {
-    signal_server_port_ = 0;
+    signal_server_port_ = kBuiltinSelfHostedPort;
   }
   enable_autostart_ =
       ini_->GetBoolValue(section_, "enable_autostart", enable_autostart_);

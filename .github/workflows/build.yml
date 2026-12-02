@@ -31,6 +31,11 @@ on:
         required: false
         type: boolean
         default: false
+      build_mobile:
+        description: "Build iOS/Android too; leave off for desktop-only self-hosted builds."
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   actions: read
@@ -221,6 +226,82 @@ jobs:
           path: linux-artifacts/
           if-no-files-found: error
 
+  # ── 自建新增：CentOS Stream 9 / RHEL 9 / Rocky 9 / Alma 9 的 RPM ──
+  package-rpm:
+    name: Package RPM (CentOS Stream 9)
+    needs: [prepare-version, build-linux]
+    runs-on: ubuntu-24.04
+    container:
+      image: quay.io/centos/centos:stream9
+      options: --user root
+    env:
+      VERSION_NUM: ${{ needs.prepare-version.outputs.version }}
+    steps:
+      - name: Download Linux amd64 deb
+        uses: actions/download-artifact@v8
+        with:
+          name: crossdesk-linux-amd64-${{ needs.prepare-version.outputs.version }}
+          path: deb
+      - name: Install packaging tools
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            ruby rubygems rpm-build gcc make redhat-rpm-config binutils tar gzip file
+          gem install fpm --no-document
+      - name: Probe runtime dependencies on CentOS Stream 9
+        run: |
+          set -euo pipefail
+          dnf install -y --setopt=install_weak_deps=False \
+            glibc libstdc++ libX11 libXext libXrender libXft fribidi libXrandr \
+            libXfixes libXcursor libXi libxcb libXv libXtst alsa-lib \
+            pulseaudio-libs libdrm dbus-libs libglvnd-glx fuse3-libs
+          dnf install -y epel-release || true
+          dnf install -y sndio || echo "::warning::sndio 不可用"
+          mkdir -p /tmp/debroot && cd /tmp/debroot
+          ar x "$GITHUB_WORKSPACE"/deb/crossdesk-linux-amd64-*.deb
+          tar -xf data.tar.* -C /tmp/debroot
+          BIN=/tmp/debroot/usr/lib/crossdesk/crossdesk-bin
+          test -x "$BIN" || { echo "::error::未找到 crossdesk-bin"; exit 1; }
+          ldd "$BIN" || true
+          MISSING="$(ldd "$BIN" | grep "not found" || true)"
+          if [ -n "$MISSING" ]; then
+            echo "::error::缺少库：$MISSING"
+            for lib in $(echo "$MISSING" | awk '{print $1}'); do dnf provides "*/${lib}" || true; done
+            exit 1
+          fi
+      - name: Build RPM with fpm
+        run: |
+          set -euo pipefail
+          BASE="${VERSION_NUM%%-*}"; PATCH="1"
+          if [ "$BASE" != "$VERSION_NUM" ]; then PATCH="${VERSION_NUM##*-}"; fi
+          mkdir -p /tmp/rpmout
+          DEB="$(ls "$GITHUB_WORKSPACE"/deb/crossdesk-linux-amd64-*.deb | head -1)"
+          fpm -s deb -t rpm --name crossdesk --version "$BASE" --iteration "${PATCH}.el9" \
+            --rpm-dist el9 --rpm-summary "CrossDesk self-hosted remote desktop client" \
+            --no-auto-depends \
+            --depends 'glibc >= 2.31' --depends 'libstdc++' \
+            --depends 'libX11' --depends 'libXext' --depends 'libXrender' --depends 'libXft' \
+            --depends 'fribidi' --depends 'libXrandr' --depends 'libXfixes' --depends 'libXcursor' \
+            --depends 'libXi' --depends 'libxcb' --depends 'libXv' --depends 'libXtst' \
+            --depends 'alsa-lib' --depends 'pulseaudio-libs' --depends 'libdrm' \
+            --depends 'dbus-libs' --depends 'libglvnd-glx' --depends 'fuse3-libs' \
+            -p /tmp/rpmout "$DEB"
+          ls -l /tmp/rpmout
+      - name: Verify RPM installs
+        run: |
+          set -euo pipefail
+          dnf install -y --setopt=install_weak_deps=False /tmp/rpmout/*.rpm
+          rpm -q crossdesk
+          if ldd /usr/lib/crossdesk/crossdesk-bin | grep -q "not found"; then
+            echo "::error::安装后仍有未解析的动态库"; exit 1
+          fi
+          dnf remove -y crossdesk
+      - name: Upload RPM
+        uses: actions/upload-artifact@v6
+        with:
+          name: crossdesk-linux-amd64-rpm-${{ needs.prepare-version.outputs.version }}
+          path: /tmp/rpmout/*.rpm
+          if-no-files-found: error
+
   # macOS
   build-macos:
     name: Build on macOS
@@ -235,12 +316,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - arch: x64
-            binary_arch: x86_64
-            runner: macos-26-intel
-            cache-key: intel-macos26-xcode26.6-min14
-            out-dir: ./build/macosx/x86_64/release/crossdesk
-            package_script: ./apps/desktop/scripts/macos/pkg_x64.sh
           - arch: arm64
             binary_arch: arm64
             runner: macos-26
@@ -395,6 +470,7 @@ jobs:
 
   # iOS (also available as a standalone workflow)
   build-ios:
+    if: ${{ inputs.build_mobile }}
     name: Build iOS
     uses: ./.github/workflows/build-ios.yml
     with:
@@ -404,6 +480,7 @@ jobs:
 
   # Android (also available as a standalone workflow)
   build-android:
+    if: ${{ inputs.build_mobile }}
     name: Build Android
     uses: ./.github/workflows/build-android.yml
     with:
@@ -605,6 +682,7 @@ jobs:
           path: ${{ github.workspace }}/crossdesk-win-x64-portable-${{ env.VERSION_NUM }}.zip
 
   sign-android:
+    if: ${{ inputs.build_mobile }}
     name: Sign Android release
     needs: build-android
     if: startsWith(github.ref, 'refs/tags/v')

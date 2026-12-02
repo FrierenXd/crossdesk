@@ -155,9 +155,9 @@ struct UserSettingsState {
   char connection_login_identity_[17] = "";
   int language_button_value_ = 0;
   int video_encode_format_button_value_ = 0;
-  char signal_server_ip_[256] = "api.crossdesk.cn";
+  char signal_server_ip_[256] = "uu.chengyifei.top";
   char signal_server_port_[6] = "9099";
-  bool enable_self_hosted_ = false;
+  bool enable_self_hosted_ = true;
   int language_button_value_last_ = 0;
   int video_encode_format_button_value_last_ = 0;
   bool enable_self_hosted_last_ = false;

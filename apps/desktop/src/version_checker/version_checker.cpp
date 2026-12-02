@@ -107,7 +107,9 @@ void ConfigureLinuxCaCerts(httplib::Client* cli) {
 }  // namespace
 
 std::optional<VersionInfo> CheckUpdate() {
-  httplib::Client cli("https://version.crossdesk.cn");
+  // Self-hosted build: no upstream version service. ".invalid" is reserved
+  // by RFC 2606, so the request fails immediately without leaving the host.
+  httplib::Client cli("https://version.invalid");
 
   cli.set_connection_timeout(5);
   cli.set_read_timeout(5);
