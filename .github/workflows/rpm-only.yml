@@ -1,0 +1,125 @@
+name: RPM only (CentOS Stream 9)
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "包含 crossdesk-linux-amd64 产物的 run id"
+        required: true
+        type: string
+      version:
+        description: "版本号，留空则从产物名推断"
+        required: false
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  package-rpm:
+    name: Package RPM (CentOS Stream 9)
+    runs-on: ubuntu-24.04
+    container:
+      image: quay.io/centos/centos:stream9
+      options: --user root
+    steps:
+      - name: Download Linux amd64 deb from another run
+        uses: actions/download-artifact@v8
+        with:
+          pattern: crossdesk-linux-amd64-*
+          path: deb
+          merge-multiple: true
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Show downloaded files
+        run: |
+          ls -lR deb | head -20
+          find deb -name '*.deb' -printf '%f %s bytes\n'
+
+      - name: Install packaging tools
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            ruby rubygems rpm-build gcc make redhat-rpm-config binutils tar gzip file
+          gem install fpm --no-document
+
+      - name: Probe runtime dependencies
+        run: |
+          set -euo pipefail
+          dnf install -y --setopt=install_weak_deps=False \
+            glibc libstdc++ libX11 libXext libXrender libXft fribidi libXrandr \
+            libXfixes libXcursor libXi libxcb libXv libXtst alsa-lib \
+            pulseaudio-libs libdrm dbus-libs libglvnd-glx fuse3-libs
+          dnf install -y epel-release || true
+          dnf install -y sndio || echo "::warning::sndio 不可用，作为可选依赖处理"
+          DEB="$(find "$GITHUB_WORKSPACE"/deb -name 'crossdesk-linux-amd64-*.deb' | head -1)"
+          test -n "$DEB" || { echo "::error::没找到 deb 产物"; exit 1; }
+          mkdir -p /tmp/debroot
+          (cd /tmp/debroot && ar x "$DEB" && tar -xf data.tar.*)
+          PRIVATE=/tmp/debroot/usr/lib/crossdesk
+          BIN=$PRIVATE/crossdesk-bin
+          test -x "$BIN" || { echo "::error::未找到 crossdesk-bin"; exit 1; }
+          echo "──── Private libs ────"
+          ls -l "$PRIVATE"
+          # 私有库目录参与解析，与 deb 打包脚本一致
+          echo "──── ldd ────"
+          env -u LD_PRELOAD -u LD_AUDIT LD_LIBRARY_PATH="$PRIVATE" ldd "$BIN" || true
+          MISSING="$(env -u LD_PRELOAD -u LD_AUDIT LD_LIBRARY_PATH="$PRIVATE" ldd "$BIN" \
+                     | grep 'not found' | awk '{print $1}' || true)"
+          if [ -n "$MISSING" ]; then
+            echo "::error::系统缺少库：$MISSING"
+            for lib in $MISSING; do dnf provides "*/${lib}" || true; done
+            exit 1
+          fi
+          echo "所有动态库均已解析（含私有库）"
+
+      - name: Build RPM
+        run: |
+          set -euo pipefail
+          DEB="$(find "$GITHUB_WORKSPACE"/deb -name 'crossdesk-linux-amd64-*.deb' | head -1)"
+          # 版本：优先用输入，否则从文件名 crossdesk-linux-amd64-<ver>.deb 推断
+          RAW="${{ inputs.version }}"
+          if [ -z "$RAW" ]; then
+            RAW="$(basename "$DEB" .deb)"; RAW="${RAW#crossdesk-linux-amd64-}"
+          fi
+          VN="${RAW#v}"
+          BASE="${VN%%-*}"
+          if [ "$BASE" = "$VN" ]; then REST="1"; else REST="${VN#*-}"; fi
+          ITER="$(echo "${REST}" | tr '-' '.').el9"
+          echo "version=$BASE  release=$ITER  (raw=$RAW)"
+          mkdir -p /tmp/rpmout
+          fpm -s deb -t rpm --name crossdesk --version "$BASE" --iteration "$ITER" \
+            --rpm-dist el9 --rpm-summary "CrossDesk self-hosted remote desktop client" \
+            --no-auto-depends \
+            --depends 'glibc >= 2.31' --depends 'libstdc++' \
+            --depends 'libX11' --depends 'libXext' --depends 'libXrender' --depends 'libXft' \
+            --depends 'fribidi' --depends 'libXrandr' --depends 'libXfixes' \
+            --depends 'libXcursor' --depends 'libXi' --depends 'libxcb' \
+            --depends 'libXv' --depends 'libXtst' --depends 'alsa-lib' \
+            --depends 'pulseaudio-libs' --depends 'libdrm' --depends 'dbus-libs' \
+            --depends 'libglvnd-glx' --depends 'fuse3-libs' \
+            -p /tmp/rpmout "$DEB"
+          ls -l /tmp/rpmout
+          echo "──── 内容抽样 ────"
+          rpm -qlp /tmp/rpmout/*.rpm | head -20
+
+      - name: Verify RPM installs
+        run: |
+          set -euo pipefail
+          dnf install -y --setopt=install_weak_deps=False /tmp/rpmout/*.rpm
+          rpm -q crossdesk
+          ls -l /usr/lib/crossdesk/ | head
+          if env -u LD_PRELOAD LD_LIBRARY_PATH=/usr/lib/crossdesk ldd /usr/lib/crossdesk/crossdesk-bin | grep -q 'not found'; then
+            echo "::error::安装后仍有未解析的动态库"
+            env -u LD_PRELOAD LD_LIBRARY_PATH=/usr/lib/crossdesk ldd /usr/lib/crossdesk/crossdesk-bin | grep 'not found'
+            exit 1
+          fi
+          echo "安装校验通过"
+
+      - name: Upload RPM
+        uses: actions/upload-artifact@v6
+        with:
+          name: crossdesk-linux-amd64-rpm
+          path: /tmp/rpmout/*.rpm
+          if-no-files-found: error
