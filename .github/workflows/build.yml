@@ -682,10 +682,9 @@ jobs:
           path: ${{ github.workspace }}/crossdesk-win-x64-portable-${{ env.VERSION_NUM }}.zip
 
   sign-android:
-    if: ${{ inputs.build_mobile }}
     name: Sign Android release
     needs: build-android
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: ${{ inputs.build_mobile && startsWith(github.ref, 'refs/tags/v') }}
     uses: ./.github/workflows/sign-android.yml
     with:
       version: ${{ needs.build-android.outputs.version }}
