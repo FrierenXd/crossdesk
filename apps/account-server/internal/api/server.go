@@ -306,6 +306,8 @@ func (s *Server) handleBindDevice(w http.ResponseWriter, r *http.Request) {
 		GroupName      string `json:"group_name"`
 		AccessPassword string `json:"access_password"`
 		Force          bool   `json:"force"`
+		InControl      bool   `json:"in_control"`
+		ControlledBy   string `json:"controlled_by"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -338,6 +340,8 @@ func (s *Server) handleBindDevice(w http.ResponseWriter, r *http.Request) {
 		encPwd,
 		hasPwd,
 		req.Force,
+		req.InControl,
+		strings.TrimSpace(req.ControlledBy),
 	)
 	if errors.Is(err, store.ErrDeviceOwnedOther) {
 		writeError(w, http.StatusConflict, "device_owned_by_other", "device is already bound to another user")
@@ -480,6 +484,8 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		Hostname       string `json:"hostname"`
 		OS             string `json:"os"`
 		AccessPassword string `json:"access_password"`
+		InControl      *bool   `json:"in_control"`
+		ControlledBy   *string `json:"controlled_by"`
 	}
 	_ = decodeJSON(r, &req)
 	var encPtr *string
@@ -491,7 +497,7 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		}
 		encPtr = &enc
 	}
-	dev, err := s.store.HeartbeatDevice(r.Context(), user.ID, deviceID, strings.TrimSpace(req.Hostname), strings.TrimSpace(req.OS), encPtr)
+	dev, err := s.store.HeartbeatDevice(r.Context(), user.ID, deviceID, strings.TrimSpace(req.Hostname), strings.TrimSpace(req.OS), encPtr, req.InControl, req.ControlledBy)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "not_found", "device not bound")
 		return

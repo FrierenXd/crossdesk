@@ -17,6 +17,9 @@ export struct AccountDeviceItem {
     has-password: bool,
     online: bool,
     is-local: bool,
+    in-control: bool,
+    controlled-by: string,
+    controlled-by-self: bool,
 }
 
 component AccountDeviceRow inherits FlatSurface {
@@ -27,11 +30,18 @@ component AccountDeviceRow inherits FlatSurface {
     callback remove(string);
 
     private property <bool> clickable: !root.device.is-local && !root.busy;
+    private property <bool> controlled-by-other: root.device.in-control && !root.device.controlled-by-self;
 
     height: row-content.preferred-height;
-    background: root.clickable && card-touch.pressed ? #eaf2ff
-        : root.clickable && card-touch.has-hover ? #f5f9ff : white;
-    outline-color: root.clickable && card-touch.has-hover ? #7aa7f7
+    background: root.clickable && card-touch.pressed
+            ? (root.controlled-by-other ? #fef3c7 : #eaf2ff)
+        : root.clickable && card-touch.has-hover
+            ? (root.controlled-by-other ? #fffbeb : #f5f9ff)
+        : root.controlled-by-other ? #fffdf5 : white;
+    outline-color: root.clickable && card-touch.has-hover
+            ? (root.controlled-by-other ? #f59e0b : #7aa7f7)
+        : root.device.controlled-by-self ? #60a5fa
+        : root.controlled-by-other ? #fcd34d
         : root.device.is-local ? #bfd4fb : UiSurface.edge;
     border-radius: UiRadius.control;
     animate background, outline-color { duration: 120ms; }
@@ -58,7 +68,9 @@ component AccountDeviceRow inherits FlatSurface {
                     width: 8px;
                     height: 8px;
                     border-radius: 4px;
-                    background: root.device.online ? #16a34a : #94a3b8;
+                    background: root.device.controlled-by-self ? #2563eb
+                        : root.device.in-control ? #f59e0b
+                        : root.device.online ? #16a34a : #94a3b8;
                 }
             }
             VerticalLayout {
@@ -86,6 +98,34 @@ component AccountDeviceRow inherits FlatSurface {
                             font-size: 10px;
                             font-weight: 600;
                             color: #1e40af;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    if root.device.controlled-by-self: Rectangle {
+                        width: self-ctrl-tag.preferred-width + 10px;
+                        height: 18px;
+                        border-radius: 9px;
+                        background: #dbeafe;
+                        self-ctrl-tag := Text {
+                            text: "已连接";
+                            font-size: 10px;
+                            font-weight: 600;
+                            color: #1d4ed8;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    if root.controlled-by-other: Rectangle {
+                        width: busy-ctrl-tag.preferred-width + 10px;
+                        height: 18px;
+                        border-radius: 9px;
+                        background: #fef3c7;
+                        busy-ctrl-tag := Text {
+                            text: "正在被控制";
+                            font-size: 10px;
+                            font-weight: 600;
+                            color: #b45309;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                         }
@@ -122,10 +162,18 @@ component AccountDeviceRow inherits FlatSurface {
                     text: "ID: " + root.device.formatted-id
                         + (root.device.relation == "owned" ? " · 归属绑定" : " · 手动添加")
                         + (root.device.os != "" ? " · " + root.device.os : "")
-                        + (root.device.online ? " · 在线" : " · 离线")
-                        + (root.clickable && card-touch.has-hover ? " · 点击即可连接" : "");
+                        + (root.device.controlled-by-self ? " · 本机控制中"
+                            : root.controlled-by-other
+                                ? (root.device.controlled-by != "" ? " · 被 " + root.device.controlled-by + " 控制中" : " · 正在被其他端控制")
+                            : (root.device.online ? " · 在线" : " · 离线"))
+                        + (root.clickable && card-touch.has-hover
+                            ? (root.device.controlled-by-self ? " · 点击切换画面"
+                                : root.controlled-by-other ? " · 点击接管控制" : " · 点击即可连接")
+                            : "");
                     font-size: 11px;
-                    color: root.clickable && card-touch.has-hover ? WorkbenchStyle.accent : WorkbenchStyle.muted;
+                    color: root.clickable && card-touch.has-hover
+                            ? (root.controlled-by-other ? #b45309 : WorkbenchStyle.accent)
+                        : root.controlled-by-other ? #b45309 : WorkbenchStyle.muted;
                     overflow: elide;
                 }
             }
@@ -133,9 +181,12 @@ component AccountDeviceRow inherits FlatSurface {
                 width: max(74px, self.label-width);
                 height: 28px;
                 text-size: 11px;
-                primary: true;
+                primary: !root.controlled-by-other;
+                warning: root.controlled-by-other;
                 enabled: !root.busy;
-                text: root.device.has-password ? "免密连接" : "连接";
+                text: root.device.controlled-by-self ? "切换画面"
+                    : root.controlled-by-other ? "接管控制"
+                    : (root.device.has-password ? "免密连接" : "连接");
                 clicked => { root.connect(root.device.device-id); }
             }
             SettingsButton {

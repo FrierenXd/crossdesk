@@ -198,9 +198,33 @@ func TestAuthInviteAndDeviceWorkflow(t *testing.T) {
 		"hostname":        "DESKTOP-ALICE",
 		"os":              "windows",
 		"access_password": "rotated-password",
+		"in_control":      true,
+		"controlled_by":   "MacBook-Pro",
 	})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("heartbeat failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var hbResp struct {
+		Device struct {
+			InControl    bool   `json:"in_control"`
+			ControlledBy string `json:"controlled_by"`
+		} `json:"device"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &hbResp)
+	if !hbResp.Device.InControl || hbResp.Device.ControlledBy != "MacBook-Pro" {
+		t.Fatalf("expected in_control=true controlled_by=MacBook-Pro, got %+v", hbResp.Device)
+	}
+	rec = doJSON(t, h, "POST", "/api/v1/devices/123456789/heartbeat", aliceLogin.AccessToken, map[string]any{
+		"hostname":   "DESKTOP-ALICE",
+		"os":         "windows",
+		"in_control": false,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("clear in_control heartbeat failed: %d %s", rec.Code, rec.Body.String())
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &hbResp)
+	if hbResp.Device.InControl || hbResp.Device.ControlledBy != "" {
+		t.Fatalf("expected in_control cleared, got %+v", hbResp.Device)
 	}
 	rec = doJSON(t, h, "POST", "/api/v1/devices/123456789/connect-credential", aliceLogin.AccessToken, nil)
 	_ = json.Unmarshal(rec.Body.Bytes(), &cred)

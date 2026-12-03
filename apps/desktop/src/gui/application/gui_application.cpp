@@ -1948,6 +1948,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   });
   main->on_account_logout([this] {
     if (account_manager_) {
+      PurgeAccountLocalTraces();
       account_manager_->RequestLogout();
     }
   });
@@ -5041,15 +5042,38 @@ void GuiApplication::SyncAccountUi() {
 #else
   constexpr const char* kOsName = "other";
 #endif
+  bool local_in_control = false;
+  std::string local_controlled_by;
+  {
+    std::shared_lock lock(connection_status_mutex_);
+    for (const auto& [id, status] : connection_status_) {
+      if (status != MiniRtcConnectionStatus::MiniRtcConnectionConnected) continue;
+      if (displaced_controller_set_.count(id)) continue;
+      local_in_control = true;
+      const auto host_it = connection_host_names_.find(id);
+      if (host_it != connection_host_names_.end() && !host_it->second.empty()) {
+        local_controlled_by = host_it->second;
+      } else {
+        local_controlled_by = id;
+      }
+      break;
+    }
+  }
   account_manager_->UpdateLocalHostInfo(client_id_, GetHostName(), kOsName,
-                                        password_saved_);
+                                        password_saved_, local_in_control,
+                                        local_controlled_by);
 
   if (auto cred = account_manager_->TakePendingConnect()) {
+    const std::string target_id = CompactPeerId(cred->device_id);
+    if (!target_id.empty()) {
+      account_session_device_ids_.insert(target_id);
+    }
     if (auto existing = FindRemoteSession(cred->device_id);
         existing && !existing->closing_ && existing->connection_established_) {
       ShowStreamWindow(existing);
     } else {
-      ConnectTo(cred->device_id, cred->access_password.c_str(), false);
+      ConnectTo(cred->device_id, cred->access_password.c_str(), false, false,
+                false, false);
     }
   }
 
@@ -5067,8 +5091,19 @@ void GuiApplication::SyncAccountUi() {
     const bool online =
         device_presence_cache_.IsOnline(d.device_id) || d.online_recent ||
         (!local_id.empty() && d.device_id == local_id && signal_connected_);
+    const auto active_session = FindRemoteSession(d.device_id);
+    const bool controlled_by_self =
+        active_session && !active_session->closing_ &&
+        active_session->connection_established_;
+    const bool is_local = (!local_id.empty() && d.device_id == local_id);
+    const bool in_control = is_local ? local_in_control : d.in_control;
+    const std::string& controlled_by =
+        is_local ? local_controlled_by : d.controlled_by;
     presence_sig += d.device_id;
     presence_sig.push_back(online ? '1' : '0');
+    presence_sig.push_back(in_control ? '1' : '0');
+    presence_sig.push_back(controlled_by_self ? '1' : '0');
+    presence_sig += controlled_by;
     presence_sig.push_back(';');
     if (d.device_id != local_id) {
       presence_ids.push_back(d.device_id);
@@ -5114,9 +5149,93 @@ void GuiApplication::SyncAccountUi() {
                   d.online_recent ||
                   (!local_id.empty() && d.device_id == local_id && signal_connected_);
     item.is_local = (!local_id.empty() && d.device_id == local_id);
+    const auto active_session = FindRemoteSession(d.device_id);
+    item.controlled_by_self = active_session && !active_session->closing_ &&
+                              active_session->connection_established_;
+    item.in_control = item.is_local ? local_in_control : d.in_control;
+    item.controlled_by =
+        UiText(item.is_local ? local_controlled_by : d.controlled_by);
     rows.push_back(std::move(item));
   }
   ui_->account_device_model->set_vector(std::move(rows));
+}
+
+void GuiApplication::PurgeAccountLocalTraces() {
+  std::unordered_set<std::string> targets = account_session_device_ids_;
+  account_session_device_ids_.clear();
+  account_presence_ids_.clear();
+  if (account_manager_) {
+    const auto snap = account_manager_->Snapshot();
+    for (const auto& d : snap.devices) {
+      const std::string norm = CompactPeerId(d.device_id);
+      if (!norm.empty()) targets.insert(norm);
+    }
+    for (const auto& id : snap.known_device_ids) {
+      const std::string norm = CompactPeerId(id);
+      if (!norm.empty()) targets.insert(norm);
+    }
+  }
+  if (targets.empty()) return;
+
+  // Disconnect active remote sessions to any account host and prevent their
+  // async cleanup tasks from re-writing thumbnails/recent connections.
+  std::vector<std::string> active_to_close;
+  {
+    std::shared_lock lock(remote_sessions_mutex_);
+    for (const auto& [id, props] : remote_sessions_) {
+      if (!props) continue;
+      if (targets.count(CompactPeerId(id)) ||
+          targets.count(CompactPeerId(props->DeviceRecordId()))) {
+        props->history_store_.reset();
+        active_to_close.push_back(id);
+      }
+    }
+  }
+  for (const auto& id : active_to_close) {
+    DisconnectSession(id);
+  }
+
+  // Remove matching entries (metadata, screenshots, saved passwords, aliases)
+  // from local recent connections so logging out leaves no access to account hosts.
+  bool deleted_any = false;
+  bool alias_changed = false;
+  if (thumbnail_) {
+    for (const auto& [key, entry] : recent_connections_) {
+      const std::string norm_remote = CompactPeerId(entry.remote_id);
+      const std::string norm_key = CompactPeerId(key);
+      if (targets.count(norm_remote) || targets.count(norm_key)) {
+        if (thumbnail_->DeleteThumbnail(key) == 0) {
+          deleted_any = true;
+        }
+        if (ui_ && ui_->gallery.HasAssignments(entry.remote_id) &&
+            !ui_->gallery.Contains(entry.remote_id)) {
+          auto updated = ui_->gallery;
+          updated.Forget(entry.remote_id);
+          if (updated.Save(ui_->gallery_path)) ui_->gallery = std::move(updated);
+        }
+        settings_.EraseRecentConnectionAlias(entry.remote_id);
+        alias_changed = true;
+      }
+    }
+  }
+  if (alias_changed) {
+    settings_.SaveRecentConnectionAliases();
+  }
+  if (ui_) {
+    const std::string current_input =
+        CompactPeerId(std::string(ui_->main->get_remote_id_input()));
+    if (!current_input.empty() && targets.count(current_input)) {
+      ui_->main->set_remote_id_input(UiText(""));
+    }
+    if (deleted_any) {
+      ui_->recent_model_signature.clear();
+      ui_->recent_preview_images.clear();
+    }
+  }
+  if (deleted_any) {
+    ReloadRecentConnections();
+    reload_recent_connections_ = true;
+  }
 }
 
 void GuiApplication::SyncIncomingControllers() {

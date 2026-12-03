@@ -513,6 +513,7 @@ void GuiRuntime::HandleRecentConnections() {
                                         direct->channel->peer_fingerprint}
                  : Thumbnail::LanTarget{};
       const auto& record_id = props->DeviceRecordId();
+      if (!props->history_store_) continue;
       if (props->history_store_ && props->history_store_->SaveToThumbnail(
               nullptr, 0, 0, record_id, host_name,
               props->remember_password_ ? props->remote_password_ : "",

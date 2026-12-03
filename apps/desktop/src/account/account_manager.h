@@ -28,6 +28,7 @@ struct AccountSnapshot {
   std::string api_base_url = kDefaultAccountApiBase;
   UserInfo user;
   std::vector<DeviceRecord> devices;
+  std::vector<std::string> known_device_ids;
   std::string status_message;
   std::string error_message;
 };
@@ -46,7 +47,9 @@ class AccountManager {
   void UpdateLocalHostInfo(const std::string& device_id,
                            const std::string& hostname,
                            const std::string& os_name,
-                           const std::string& access_password);
+                           const std::string& access_password,
+                           bool in_control = false,
+                           const std::string& controlled_by = "");
 
   void RequestLogin(const std::string& username, const std::string& password,
                     const std::string& api_base);
@@ -81,7 +84,7 @@ class AccountManager {
   bool HasBusyTaskLocked() const;
   void WorkerLoop();
   bool TryRefreshSession(std::unique_lock<std::mutex>& lock);
-  void FetchDevicesOnWorker();
+  void FetchDevicesOnWorker(bool silent = false);
   bool SyncLocalBindOnWorker(bool force_bind, bool refresh_devices = true);
   void SetMessages(const std::string& status, const std::string& error);
   void BumpRevisionLocked();
@@ -105,10 +108,16 @@ class AccountManager {
   std::string local_hostname_;
   std::string local_os_;
   std::string local_password_;
+  bool local_in_control_ = false;
+  std::string local_controlled_by_;
   std::string last_synced_device_id_;
   std::string last_synced_password_;
+  bool last_synced_in_control_ = false;
+  std::string last_synced_controlled_by_;
   bool local_sync_queued_ = false;
+  bool devices_refresh_queued_ = false;
   std::chrono::steady_clock::time_point last_heartbeat_at_{};
+  std::chrono::steady_clock::time_point last_devices_refresh_at_{};
   std::chrono::steady_clock::time_point local_sync_backoff_until_{};
 };
 

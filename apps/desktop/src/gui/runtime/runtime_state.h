@@ -207,12 +207,16 @@ struct ConnectionState {
     std::string password;
     bool remember_password = false;
     bool background = false;
+    bool save_history = true;
   };
   std::unordered_map<std::string, PendingReconnect> pending_reconnects_;
 
   std::shared_mutex connection_status_mutex_;
   std::unordered_map<std::string, MiniRtcConnectionStatus> connection_status_;
   std::unordered_map<std::string, std::string> connection_host_names_;
+  std::unordered_set<std::string> displaced_controller_set_;
+  std::mutex displaced_controllers_mutex_;
+  std::vector<std::string> displaced_controllers_;
   struct IncomingHistory {
     std::shared_ptr<Thumbnail> store;
     Thumbnail::RecentConnection record;

@@ -210,6 +210,8 @@ DeviceRecord ParseDevice(const nlohmann::json& j) {
   d.has_password = j.value("has_password", false);
   d.last_seen_at = j.value("last_seen_at", static_cast<int64_t>(0));
   d.online_recent = j.value("online_recent", false);
+  d.in_control = j.value("in_control", false);
+  d.controlled_by = j.value("controlled_by", "");
   return d;
 }
 
@@ -372,7 +374,7 @@ ApiResult<DeviceRecord> AccountClient::BindLocalDevice(
     const std::string& device_id, const std::string& alias,
     const std::string& hostname, const std::string& os_name,
     const std::string& group_name, const std::string& access_password,
-    bool force) {
+    bool force, bool in_control, const std::string& controlled_by) {
   nlohmann::json body = {
       {"device_id", device_id},
       {"alias", alias},
@@ -381,6 +383,8 @@ ApiResult<DeviceRecord> AccountClient::BindLocalDevice(
       {"group_name", group_name},
       {"access_password", access_password},
       {"force", force},
+      {"in_control", in_control},
+      {"controlled_by", in_control ? controlled_by : std::string()},
   };
   return ParseDeviceResponse(
       SendJsonRequest(api_base, "POST", "/devices/bind", access_token, &body));
@@ -465,10 +469,13 @@ ApiResult<ConnectCredential> AccountClient::GetConnectCredential(
 ApiResult<DeviceRecord> AccountClient::Heartbeat(
     const std::string& api_base, const std::string& access_token,
     const std::string& device_id, const std::string& hostname,
-    const std::string& os_name, const std::string& access_password) {
+    const std::string& os_name, const std::string& access_password,
+    bool in_control, const std::string& controlled_by) {
   nlohmann::json body = {
       {"hostname", hostname},
       {"os", os_name},
+      {"in_control", in_control},
+      {"controlled_by", in_control ? controlled_by : std::string()},
   };
   if (!access_password.empty()) {
     body["access_password"] = access_password;

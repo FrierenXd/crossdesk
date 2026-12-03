@@ -13,6 +13,7 @@ export component SettingsButton inherits FlatSurface {
     in property <bool> align-left: false;
     in property <bool> enabled: true;
     in property <bool> destructive: false;
+    in property <bool> warning: false;
     out property <length> label-width: button-label.preferred-width + 2 * root.content-padding + (root.has-icon ? 24px : 0px);
     private property <bool> has-icon: root.icon.width > 0;
     private property <length> content-padding: root.has-icon ? 8px : 12px;
@@ -20,10 +21,11 @@ export component SettingsButton inherits FlatSurface {
     width: 88px; height: 32px; border-radius: UiRadius.control;
     background: !root.enabled ? ControlStyle.disabled
         : root.primary ? (touch.pressed ? #1e4fa3 : touch.has-hover ? #2866c9 : #3275dc)
+        : root.warning ? (touch.pressed ? #b45309 : touch.has-hover ? #d97706 : #ea8c00)
         : touch.pressed ? (root.destructive ? #f6babb : ButtonStyle.pressed)
         : touch.has-hover ? (root.destructive ? #fbe0e0 : ButtonStyle.hover)
         : root.quiet ? transparent : ButtonStyle.surface;
-    outline-enabled: !root.quiet && !root.primary;
+    outline-enabled: !root.quiet && !root.primary && !root.warning;
     outline-color: !root.enabled ? ButtonStyle.disabled-border
         : touch.pressed ? ButtonStyle.pressed-border
         : touch.has-hover ? ButtonStyle.hover-border : ButtonStyle.border;
@@ -47,8 +49,8 @@ export component SettingsButton inherits FlatSurface {
         button-label := Text {
             x: root.has-icon ? 24px : 0px;
             width: parent.width - self.x; height: parent.height;
-            text: root.text; font-size: root.text-size; font-weight: root.primary ? 600 : 400;
-            color: !root.enabled ? #98a2b3 : root.primary ? white
+            text: root.text; font-size: root.text-size; font-weight: (root.primary || root.warning) ? 600 : 400;
+            color: !root.enabled ? #98a2b3 : (root.primary || root.warning) ? white
                 : root.destructive ? #c43c43 : root.quiet ? #65758b : #3c4d63;
             horizontal-alignment: root.align-left ? left : center; vertical-alignment: center; overflow: elide;
         }

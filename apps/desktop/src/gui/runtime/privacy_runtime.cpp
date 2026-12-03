@@ -24,6 +24,7 @@ bool GuiRuntime::IsAuthorizedController(const std::string& remote_id) {
   // Connections appear here only after the existing password/signalling/RTC
   // admission path. Outgoing/viewer sessions live in remote_sessions_ instead.
   std::shared_lock lock(connection_status_mutex_);
+  if (displaced_controller_set_.count(remote_id)) return false;
   const auto found = connection_status_.find(remote_id);
   return found != connection_status_.end() &&
          found->second == MiniRtcConnectionStatus::MiniRtcConnectionConnected;

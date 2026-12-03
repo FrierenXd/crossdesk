@@ -14,6 +14,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 #include <remote_action.h>
 
@@ -132,6 +133,7 @@ private:
   void SyncIncomingControllers();
   void SyncTrustedDevices();
   void SyncAccountUi();
+  void PurgeAccountLocalTraces();
   void SyncFileTransferNotifications();
   void SyncClipboardFileNotification();
   void OpenFileManager(const std::string& remote);
@@ -175,6 +177,7 @@ private:
   std::unique_ptr<SlintUi> ui_;
   std::unique_ptr<UpdateChecker> update_checker_;
   std::unique_ptr<account::AccountManager> account_manager_;
+  std::unordered_set<std::string> account_session_device_ids_;
 #if CROSSDESK_HAS_UPDATER
   std::unique_ptr<updater::Controller> updater_;
 #endif

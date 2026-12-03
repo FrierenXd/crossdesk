@@ -40,6 +40,13 @@ SessionData AccountStore::Load() const {
     data.auto_bind_local = j.value("auto_bind_local", true);
     data.local_alias = j.value("local_alias", "");
     data.local_group = j.value("local_group", "");
+    if (j.contains("known_device_ids") && j["known_device_ids"].is_array()) {
+      for (const auto& item : j["known_device_ids"]) {
+        if (item.is_string()) {
+          data.known_device_ids.push_back(item.get<std::string>());
+        }
+      }
+    }
     if (j.contains("user") && j["user"].is_object()) {
       const auto& u = j["user"];
       data.user.id = u.value("id", static_cast<int64_t>(0));
@@ -66,6 +73,7 @@ bool AccountStore::Save(const SessionData& session) const {
       {"auto_bind_local", session.auto_bind_local},
       {"local_alias", session.local_alias},
       {"local_group", session.local_group},
+      {"known_device_ids", session.known_device_ids},
       {"user",
        {
            {"id", session.user.id},

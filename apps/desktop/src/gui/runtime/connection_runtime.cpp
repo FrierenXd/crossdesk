@@ -113,7 +113,8 @@ void GuiRuntime::HandlePendingRejoins() {
     // cache (for example, a newly added DeskHub device). A failed presence
     // probe has no auth callback and would leave the prompt validating forever.
     ConnectTo(props->remote_id_, props->remote_password_,
-              props->remember_password_, true, props->wall_managed_.load());
+              props->remember_password_, true, props->wall_managed_.load(),
+              props->history_store_ != nullptr);
   }
 }
 
@@ -214,6 +215,7 @@ void GuiRuntime::HandleServerControllerDisconnected(
   {
     std::unique_lock lock(connection_status_mutex_);
     connection_status_.erase(remote_id);
+    displaced_controller_set_.erase(remote_id);
     incoming_controllers_changed_ = true;
     preview_subscriptions_.Remove(remote_id);
     disconnect_lock_.Disconnected(remote_id,
@@ -543,6 +545,16 @@ void GuiRuntime::CloseAllRemoteSessions() {
 }
 
 void GuiRuntime::HandleSessionCleanup() {
+  {
+    std::vector<std::string> displaced;
+    {
+      std::lock_guard lock(displaced_controllers_mutex_);
+      displaced.swap(displaced_controllers_);
+    }
+    for (const auto& displaced_id : displaced) {
+      CloseServerController(displaced_id);
+    }
+  }
   transfers_.Poll();
   auto completed = [](std::future<void>& task) {
     if (!task.valid() || task.wait_for(std::chrono::seconds(0)) !=
@@ -585,7 +597,7 @@ void GuiRuntime::HandleSessionCleanup() {
   }
   for (const auto& [id, request] : reconnects) {
     ConnectTo(id, request.password.c_str(), request.remember_password, false,
-              request.background);
+              request.background, request.save_history);
   }
 }
 
@@ -666,7 +678,7 @@ std::shared_ptr<GuiRuntime::RemoteSession> GuiRuntime::FindRemoteSession(
 
 int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
                           bool remember_password, bool bypass_presence_check,
-                          bool background) {
+                          bool background, bool save_history) {
   // Do not recreate a failed peer or send another probe during a server cooldown.
   if (const auto current = FindRemoteSession(remote_id);
       current && current->connection_auth_.Get().retry_after > 0) {
@@ -677,7 +689,8 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
   }
   if (session_cleanup_tasks_.count(remote_id)) {
     pending_reconnects_[remote_id] = {password ? password : "",
-                                      remember_password, background};
+                                      remember_password, background,
+                                      save_history};
     LOG_INFO("Reconnect queued until previous peer is destroyed");
     return 0;
   }
@@ -753,8 +766,9 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
       if (remote_sessions_.find(remote_id) == remote_sessions_.end()) {
         remote_sessions_[remote_id] = std::make_shared<RemoteSession>();
         auto props = remote_sessions_[remote_id];
-        props->history_store_ = thumbnail_;
-        props->history_generation_ = thumbnail_->RecordGeneration(remote_id);
+        props->history_store_ = save_history ? thumbnail_ : nullptr;
+        props->history_generation_ =
+            (save_history && thumbnail_) ? thumbnail_->RecordGeneration(remote_id) : 0;
         props->local_id_ = "C-" + std::string(client_id_);
         props->remote_id_ = remote_id;
         props->device_preference_key_ = nlohmann::json::array({"signal",

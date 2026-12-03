@@ -38,7 +38,8 @@ class AccountClient {
       const std::string& device_id, const std::string& alias,
       const std::string& hostname, const std::string& os_name,
       const std::string& group_name, const std::string& access_password,
-      bool force);
+      bool force, bool in_control = false,
+      const std::string& controlled_by = "");
 
   static ApiResult<DeviceRecord> AddSavedDevice(
       const std::string& api_base, const std::string& access_token,
@@ -65,7 +66,9 @@ class AccountClient {
                                            const std::string& device_id,
                                            const std::string& hostname,
                                            const std::string& os_name,
-                                           const std::string& access_password);
+                                           const std::string& access_password,
+                                           bool in_control = false,
+                                           const std::string& controlled_by = "");
 };
 
 }  // namespace crossdesk::account

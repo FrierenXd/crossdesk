@@ -549,7 +549,19 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
     }
     {
       std::unique_lock lock(runtime->connection_status_mutex_);
+      std::vector<std::string> newly_displaced;
       if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected) {
+        runtime->displaced_controller_set_.erase(remote_id);
+        for (const auto& [existing_id, existing_status] : runtime->connection_status_) {
+          if (existing_id == remote_id) continue;
+          if (existing_status == MiniRtcConnectionStatus::MiniRtcConnectionConnected ||
+              existing_status == MiniRtcConnectionStatus::MiniRtcConnectionConnecting ||
+              existing_status == MiniRtcConnectionStatus::MiniRtcConnectionGathering) {
+            if (runtime->displaced_controller_set_.insert(existing_id).second) {
+              newly_displaced.push_back(existing_id);
+            }
+          }
+        }
         const auto previous = runtime->connection_status_.find(remote_id);
         if (previous == runtime->connection_status_.end() || previous->second != status) {
           runtime->preview_subscriptions_.Remove(remote_id);
@@ -573,6 +585,14 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
           std::memory_order_relaxed);
 #endif
       runtime->devices_.OnControllerConnectionsChanged();
+      if (!newly_displaced.empty()) {
+        std::lock_guard displaced_lock(runtime->displaced_controllers_mutex_);
+        for (auto& displaced_id : newly_displaced) {
+          LOG_INFO("Exclusive control takeover by {}: disconnecting previous controller {}",
+                   remote_id, displaced_id);
+          runtime->displaced_controllers_.push_back(std::move(displaced_id));
+        }
+      }
     }
 
     if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected) {

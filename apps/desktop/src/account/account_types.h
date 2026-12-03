@@ -28,6 +28,8 @@ struct DeviceRecord {
   bool has_password = false;
   int64_t last_seen_at = 0;
   bool online_recent = false;
+  bool in_control = false;
+  std::string controlled_by;
 };
 
 struct SessionData {
@@ -38,6 +40,7 @@ struct SessionData {
   bool auto_bind_local = true;
   std::string local_alias;
   std::string local_group;
+  std::vector<std::string> known_device_ids;
 
   bool LoggedIn() const {
     return !refresh_token.empty() && !user.username.empty();

@@ -69,6 +69,9 @@ type Device struct {
 	HasPassword       bool   `json:"has_password"`
 	LastSeenAt        int64  `json:"last_seen_at"`
 	OnlineRecent      bool   `json:"online_recent"`
+	InControl         bool   `json:"in_control"`
+	ControlledBy      string `json:"controlled_by"`
+	ControlUpdatedAt  int64  `json:"control_updated_at"`
 	CreatedAt         int64  `json:"created_at"`
 	UpdatedAt         int64  `json:"updated_at"`
 }
@@ -160,6 +163,9 @@ CREATE TABLE IF NOT EXISTS devices (
 	encrypted_password TEXT NOT NULL DEFAULT '',
 	has_password INTEGER NOT NULL DEFAULT 0,
 	last_seen_at INTEGER NOT NULL DEFAULT 0,
+	in_control INTEGER NOT NULL DEFAULT 0,
+	controlled_by TEXT NOT NULL DEFAULT '',
+	control_updated_at INTEGER NOT NULL DEFAULT 0,
 	created_at INTEGER NOT NULL,
 	updated_at INTEGER NOT NULL,
 	UNIQUE(owner_user_id, device_id),
@@ -168,8 +174,22 @@ CREATE TABLE IF NOT EXISTS devices (
 CREATE INDEX IF NOT EXISTS idx_devices_owner ON devices(owner_user_id);
 CREATE INDEX IF NOT EXISTS idx_devices_device_id ON devices(device_id);
 `
-	_, err := s.db.Exec(schema)
-	return err
+	if _, err := s.db.Exec(schema); err != nil {
+		return err
+	}
+	alterStatements := []string{
+		`ALTER TABLE devices ADD COLUMN in_control INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE devices ADD COLUMN controlled_by TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE devices ADD COLUMN control_updated_at INTEGER NOT NULL DEFAULT 0`,
+	}
+	for _, stmt := range alterStatements {
+		if _, err := s.db.Exec(stmt); err != nil {
+			if !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Store) CountUsers(ctx context.Context) (int, error) {
@@ -452,8 +472,14 @@ func (s *Store) RevokeInvite(ctx context.Context, code string) error {
 	return nil
 }
 
-func (s *Store) BindOwnedDevice(ctx context.Context, userID int64, deviceID, alias, hostname, osName, groupName, encPassword string, hasPassword, force bool) (*Device, error) {
+func (s *Store) BindOwnedDevice(ctx context.Context, userID int64, deviceID, alias, hostname, osName, groupName, encPassword string, hasPassword, force, inControl bool, controlledBy string) (*Device, error) {
 	now := time.Now().Unix()
+	inControlInt := 0
+	if inControl {
+		inControlInt = 1
+	} else {
+		controlledBy = ""
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -496,9 +522,9 @@ func (s *Store) BindOwnedDevice(ctx context.Context, userID int64, deviceID, ali
 			hasPwdInt = 1
 		}
 		_, err = tx.ExecContext(ctx,
-			`INSERT INTO devices (owner_user_id, device_id, relation, alias, hostname, os, group_name, encrypted_password, has_password, last_seen_at, created_at, updated_at)
-			 VALUES (?, ?, 'owned', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			userID, deviceID, alias, hostname, osName, groupName, encPassword, hasPwdInt, now, now, now)
+				`INSERT INTO devices (owner_user_id, device_id, relation, alias, hostname, os, group_name, encrypted_password, has_password, last_seen_at, in_control, controlled_by, control_updated_at, created_at, updated_at)
+				 VALUES (?, ?, 'owned', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				userID, deviceID, alias, hostname, osName, groupName, encPassword, hasPwdInt, now, inControlInt, controlledBy, now, now, now)
 		if err != nil {
 			return nil, err
 		}
@@ -524,12 +550,19 @@ func (s *Store) BindOwnedDevice(ctx context.Context, userID int64, deviceID, ali
 		_, err = tx.ExecContext(ctx,
 			`UPDATE devices
 			 SET relation = 'owned', alias = ?, hostname = ?, os = ?, group_name = ?,
-			     encrypted_password = ?, has_password = ?, last_seen_at = ?, updated_at = ?
+				     encrypted_password = ?, has_password = ?, last_seen_at = ?, in_control = ?, controlled_by = ?, control_updated_at = ?, updated_at = ?
 			 WHERE id = ?`,
-			finalAlias, hostname, osName, finalGroup, finalEnc, finalHas, now, now, existingID)
+				finalAlias, hostname, osName, finalGroup, finalEnc, finalHas, now, inControlInt, controlledBy, now, now, existingID)
 		if err != nil {
 			return nil, err
 		}
+	}
+
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE devices SET last_seen_at = ?, in_control = ?, controlled_by = ?, control_updated_at = ?
+		 WHERE device_id = ?`,
+		now, inControlInt, controlledBy, now, deviceID); err != nil {
+		return nil, err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -628,7 +661,7 @@ func (s *Store) UpdateUserDevice(ctx context.Context, userID int64, deviceID str
 	return s.GetUserDevice(ctx, userID, deviceID)
 }
 
-func (s *Store) HeartbeatDevice(ctx context.Context, userID int64, deviceID, hostname, osName string, encPassword *string) (*Device, error) {
+func (s *Store) HeartbeatDevice(ctx context.Context, userID int64, deviceID, hostname, osName string, encPassword *string, inControl *bool, controlledBy *string) (*Device, error) {
 	dev, err := s.GetUserDevice(ctx, userID, deviceID)
 	if err != nil {
 		return nil, err
@@ -648,13 +681,35 @@ func (s *Store) HeartbeatDevice(ctx context.Context, userID int64, deviceID, hos
 		dev.EncryptedPassword = *encPassword
 		hasPwdInt = 1
 	}
+	inControlInt := 0
+	if dev.InControl {
+		inControlInt = 1
+	}
+	finalControlledBy := dev.ControlledBy
+	finalControlUpdated := dev.ControlUpdatedAt
+	if inControl != nil {
+		if *inControl {
+			inControlInt = 1
+			if controlledBy != nil {
+				finalControlledBy = strings.TrimSpace(*controlledBy)
+			}
+		} else {
+			inControlInt = 0
+			finalControlledBy = ""
+		}
+		finalControlUpdated = now
+	}
 	_, err = s.db.ExecContext(ctx,
-		`UPDATE devices SET hostname = ?, os = ?, encrypted_password = ?, has_password = ?, last_seen_at = ?, updated_at = ?
+		`UPDATE devices SET hostname = ?, os = ?, encrypted_password = ?, has_password = ?, last_seen_at = ?, in_control = ?, controlled_by = ?, control_updated_at = ?, updated_at = ?
 		 WHERE id = ?`,
-		dev.Hostname, dev.OS, dev.EncryptedPassword, hasPwdInt, now, now, dev.ID)
+		dev.Hostname, dev.OS, dev.EncryptedPassword, hasPwdInt, now, inControlInt, finalControlledBy, finalControlUpdated, now, dev.ID)
 	if err != nil {
 		return nil, err
 	}
+	_, _ = s.db.ExecContext(ctx,
+		`UPDATE devices SET last_seen_at = ?, in_control = ?, controlled_by = ?, control_updated_at = ?
+		 WHERE device_id = ? AND id != ?`,
+		now, inControlInt, finalControlledBy, finalControlUpdated, deviceID, dev.ID)
 	return s.GetUserDevice(ctx, userID, deviceID)
 }
 
@@ -670,13 +725,25 @@ func (s *Store) DeleteUserDevice(ctx context.Context, userID int64, deviceID str
 	return nil
 }
 
+func normalizeDeviceTelemetry(d *Device, now int64) {
+	d.OnlineRecent = d.LastSeenAt > 0 && now-d.LastSeenAt <= 120
+	if d.InControl && (d.ControlUpdatedAt == 0 || now-d.ControlUpdatedAt > 120) {
+		d.InControl = false
+		d.ControlledBy = ""
+	}
+	if !d.InControl {
+		d.ControlledBy = ""
+	}
+}
+
 func (s *Store) GetUserDevice(ctx context.Context, userID int64, deviceID string) (*Device, error) {
 	var d Device
 	var hasPwd int
+	var inCtrl int
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, owner_user_id, device_id, relation, alias, hostname, os, group_name, encrypted_password, has_password, last_seen_at, created_at, updated_at
+		`SELECT id, owner_user_id, device_id, relation, alias, hostname, os, group_name, encrypted_password, has_password, last_seen_at, in_control, controlled_by, control_updated_at, created_at, updated_at
 		 FROM devices WHERE owner_user_id = ? AND device_id = ?`, userID, deviceID).
-		Scan(&d.ID, &d.OwnerUserID, &d.DeviceID, &d.Relation, &d.Alias, &d.Hostname, &d.OS, &d.GroupName, &d.EncryptedPassword, &hasPwd, &d.LastSeenAt, &d.CreatedAt, &d.UpdatedAt)
+		Scan(&d.ID, &d.OwnerUserID, &d.DeviceID, &d.Relation, &d.Alias, &d.Hostname, &d.OS, &d.GroupName, &d.EncryptedPassword, &hasPwd, &d.LastSeenAt, &inCtrl, &d.ControlledBy, &d.ControlUpdatedAt, &d.CreatedAt, &d.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -684,13 +751,14 @@ func (s *Store) GetUserDevice(ctx context.Context, userID int64, deviceID string
 		return nil, err
 	}
 	d.HasPassword = hasPwd != 0
-	d.OnlineRecent = d.LastSeenAt > 0 && time.Now().Unix()-d.LastSeenAt <= 120
+	d.InControl = inCtrl != 0
+	normalizeDeviceTelemetry(&d, time.Now().Unix())
 	return &d, nil
 }
 
 func (s *Store) ListUserDevices(ctx context.Context, userID int64) ([]Device, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, owner_user_id, device_id, relation, alias, hostname, os, group_name, encrypted_password, has_password, last_seen_at, created_at, updated_at
+		SELECT id, owner_user_id, device_id, relation, alias, hostname, os, group_name, encrypted_password, has_password, last_seen_at, in_control, controlled_by, control_updated_at, created_at, updated_at
 		FROM devices
 		WHERE owner_user_id = ?
 		ORDER BY CASE WHEN relation = 'owned' THEN 0 ELSE 1 END, group_name ASC, updated_at DESC`, userID)
@@ -703,11 +771,13 @@ func (s *Store) ListUserDevices(ctx context.Context, userID int64) ([]Device, er
 	for rows.Next() {
 		var d Device
 		var hasPwd int
-		if err := rows.Scan(&d.ID, &d.OwnerUserID, &d.DeviceID, &d.Relation, &d.Alias, &d.Hostname, &d.OS, &d.GroupName, &d.EncryptedPassword, &hasPwd, &d.LastSeenAt, &d.CreatedAt, &d.UpdatedAt); err != nil {
+		var inCtrl int
+		if err := rows.Scan(&d.ID, &d.OwnerUserID, &d.DeviceID, &d.Relation, &d.Alias, &d.Hostname, &d.OS, &d.GroupName, &d.EncryptedPassword, &hasPwd, &d.LastSeenAt, &inCtrl, &d.ControlledBy, &d.ControlUpdatedAt, &d.CreatedAt, &d.UpdatedAt); err != nil {
 			return nil, err
 		}
 		d.HasPassword = hasPwd != 0
-		d.OnlineRecent = d.LastSeenAt > 0 && now-d.LastSeenAt <= 120
+		d.InControl = inCtrl != 0
+		normalizeDeviceTelemetry(&d, now)
 		out = append(out, d)
 	}
 	return out, rows.Err()
@@ -715,7 +785,7 @@ func (s *Store) ListUserDevices(ctx context.Context, userID int64) ([]Device, er
 
 func (s *Store) ListAllDevicesAdmin(ctx context.Context) ([]Device, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT d.id, d.owner_user_id, u.username, d.device_id, d.relation, d.alias, d.hostname, d.os, d.group_name, d.has_password, d.last_seen_at, d.created_at, d.updated_at
+		SELECT d.id, d.owner_user_id, u.username, d.device_id, d.relation, d.alias, d.hostname, d.os, d.group_name, d.has_password, d.last_seen_at, d.in_control, d.controlled_by, d.control_updated_at, d.created_at, d.updated_at
 		FROM devices d
 		JOIN users u ON u.id = d.owner_user_id
 		ORDER BY d.updated_at DESC`)
@@ -728,11 +798,13 @@ func (s *Store) ListAllDevicesAdmin(ctx context.Context) ([]Device, error) {
 	for rows.Next() {
 		var d Device
 		var hasPwd int
-		if err := rows.Scan(&d.ID, &d.OwnerUserID, &d.OwnerUsername, &d.DeviceID, &d.Relation, &d.Alias, &d.Hostname, &d.OS, &d.GroupName, &hasPwd, &d.LastSeenAt, &d.CreatedAt, &d.UpdatedAt); err != nil {
+		var inCtrl int
+		if err := rows.Scan(&d.ID, &d.OwnerUserID, &d.OwnerUsername, &d.DeviceID, &d.Relation, &d.Alias, &d.Hostname, &d.OS, &d.GroupName, &hasPwd, &d.LastSeenAt, &inCtrl, &d.ControlledBy, &d.ControlUpdatedAt, &d.CreatedAt, &d.UpdatedAt); err != nil {
 			return nil, err
 		}
 		d.HasPassword = hasPwd != 0
-		d.OnlineRecent = d.LastSeenAt > 0 && now-d.LastSeenAt <= 120
+		d.InControl = inCtrl != 0
+		normalizeDeviceTelemetry(&d, now)
 		out = append(out, d)
 	}
 	return out, rows.Err()
