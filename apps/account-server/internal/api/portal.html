@@ -1,0 +1,1977 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CrossDesk 远程控制 · 高速私密跨平台远控</title>
+  <meta name="description" content="CrossDesk 团队私有远程桌面官网，支持 Windows、macOS、Linux 全平台客户端自动识别下载、账号云端同步、免密直连与隐私黑屏保护。" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%232563EB'/%3E%3Cstop offset='1' stop-color='%231D4ED8'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Crect x='13' y='16' width='38' height='25' rx='5' fill='none' stroke='%23fff' stroke-width='4'/%3E%3Cpath d='M24 48h16M32 41v7' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='28.5' r='4.5' fill='%2393C5FD'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #f6f8fc;
+      --surface: #ffffff;
+      --surface-soft: #f1f5f9;
+      --text: #0f172a;
+      --text-secondary: #475569;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --primary-ring: rgba(37, 99, 235, 0.16);
+      --dark: #111827;
+      --green: #16a34a;
+      --green-soft: #dcfce7;
+      --amber: #d97706;
+      --amber-soft: #fef3c7;
+      --red: #dc2626;
+      --red-soft: #fee2e2;
+      --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 12px 32px rgba(15, 23, 42, 0.08);
+      --shadow-lg: 0 24px 56px rgba(15, 23, 42, 0.12);
+      --radius-sm: 10px;
+      --radius-md: 16px;
+      --radius-lg: 22px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+    a { color: inherit; text-decoration: none; }
+    button, input { font-family: inherit; }
+
+    /* Navbar */
+    .nav-wrap {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(255, 255, 255, 0.86);
+      backdrop-filter: saturate(180%) blur(14px);
+      -webkit-backdrop-filter: saturate(180%) blur(14px);
+      border-bottom: 1px solid rgba(226, 232, 240, 0.85);
+    }
+    .nav {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 0 24px;
+      height: 68px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      font-weight: 700;
+      font-size: 18px;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 6px 14px rgba(37, 99, 235, 0.28);
+      flex-shrink: 0;
+    }
+    .brand-tag {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--primary);
+      background: var(--primary-soft);
+      border: 1px solid #dbeafe;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 26px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+    .nav-links a:hover { color: var(--primary); }
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      border-radius: 10px;
+      padding: 9px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      white-space: nowrap;
+    }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+      box-shadow: 0 6px 18px rgba(37, 99, 235, 0.26);
+    }
+    .btn-primary:hover:not(:disabled) {
+      background: var(--primary-hover);
+      transform: translateY(-1px);
+      box-shadow: 0 10px 24px rgba(37, 99, 235, 0.34);
+    }
+    .btn-dark {
+      background: var(--dark);
+      color: #ffffff;
+    }
+    .btn-dark:hover:not(:disabled) { background: #1f2937; }
+    .btn-ghost {
+      background: transparent;
+      color: var(--text);
+      border-color: var(--border);
+    }
+    .btn-ghost:hover:not(:disabled) {
+      background: var(--surface-soft);
+      border-color: var(--border-strong);
+    }
+    .btn-soft {
+      background: var(--primary-soft);
+      color: var(--primary);
+    }
+    .btn-soft:hover:not(:disabled) { background: #dbeafe; }
+    .btn-danger-soft {
+      background: var(--red-soft);
+      color: var(--red);
+    }
+    .btn-danger-soft:hover:not(:disabled) { background: #fecaca; }
+    .btn-lg {
+      padding: 14px 24px;
+      font-size: 15px;
+      border-radius: 13px;
+    }
+    .btn-sm {
+      padding: 6px 12px;
+      font-size: 12.5px;
+      border-radius: 8px;
+    }
+
+    .user-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 12px 4px 5px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.15s;
+    }
+    .user-pill:hover { border-color: var(--primary); }
+    .user-avatar {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #2563eb, #3b82f6);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    /* Hero */
+    .hero-bg {
+      position: relative;
+      background:
+        radial-gradient(900px 420px at 14% -5%, rgba(37, 99, 235, 0.14), transparent 65%),
+        radial-gradient(760px 380px at 86% 6%, rgba(56, 189, 248, 0.12), transparent 60%),
+        linear-gradient(180deg, #ffffff 0%, #f6f8fc 100%);
+      border-bottom: 1px solid rgba(226, 232, 240, 0.75);
+    }
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+    .hero {
+      padding: 56px 0 64px;
+      display: grid;
+      grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+      gap: 44px;
+      align-items: center;
+    }
+    .env-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 13px;
+      border-radius: 999px;
+      background: #ffffff;
+      border: 1px solid #dbeafe;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.08);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #1e40af;
+      margin-bottom: 18px;
+    }
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.2);
+    }
+    .hero h1 {
+      font-size: clamp(32px, 4.4vw, 48px);
+      line-height: 1.15;
+      letter-spacing: -0.03em;
+      font-weight: 800;
+      color: var(--text);
+      margin-bottom: 16px;
+    }
+    .hero h1 span {
+      background: linear-gradient(120deg, #2563eb 0%, #0ea5e9 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .hero-desc {
+      font-size: 15.5px;
+      color: var(--text-secondary);
+      max-width: 530px;
+      margin-bottom: 26px;
+    }
+    .hero-cta-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 18px;
+      box-shadow: var(--shadow-md);
+      max-width: 540px;
+    }
+    .hero-cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+    .hero-cta-row .btn-primary { flex: 1 1 240px; }
+    .hero-meta {
+      margin-top: 13px;
+      padding-top: 12px;
+      border-top: 1px solid #f1f5f9;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px 16px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .meta-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .meta-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: var(--text-secondary);
+      background: var(--surface-soft);
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+    .link-btn {
+      background: none;
+      border: none;
+      color: var(--primary);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .link-btn:hover { text-decoration: underline; }
+    .hero-note {
+      margin-top: 10px;
+      font-size: 12px;
+      color: var(--amber);
+      background: var(--amber-soft);
+      border-radius: 8px;
+      padding: 7px 11px;
+      display: none;
+    }
+    .hero-note.show { display: block; }
+
+    /* Desktop App Preview Mockup (UU Remote 1:1 style) */
+    .app-mockup {
+      background: #ffffff;
+      border-radius: 20px;
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      box-shadow: var(--shadow-lg);
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: 168px 1fr;
+      min-height: 360px;
+      position: relative;
+    }
+    .mock-side {
+      background: #f6f7f9;
+      border-right: 1px solid #eaedf2;
+      padding: 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .mock-dots { display: flex; gap: 6px; margin-bottom: 6px; padding-left: 4px; }
+    .mock-dots i { width: 9px; height: 9px; border-radius: 50%; display: block; }
+    .mock-dots i:nth-child(1) { background: #ff5f57; }
+    .mock-dots i:nth-child(2) { background: #febc2e; }
+    .mock-dots i:nth-child(3) { background: #28c840; }
+    .mock-sec-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: #8b95a5;
+      padding: 4px 8px 0;
+    }
+    .mock-nav-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #475569;
+    }
+    .mock-nav-item.active {
+      background: #ffffff;
+      color: var(--primary);
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+    }
+    .mock-dot-on { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; margin-left: auto; }
+    .mock-main {
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      background: #ffffff;
+    }
+    .mock-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .mock-status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #111827;
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+    .mock-status-pill b { width: 6px; height: 6px; border-radius: 50%; background: #4ade80; }
+    .mock-device-name { font-size: 15px; font-weight: 700; color: var(--text); }
+    .mock-circles { display: flex; gap: 6px; }
+    .mock-circles span {
+      width: 26px; height: 26px; border-radius: 50%;
+      background: #f3f4f6;
+      display: grid; place-items: center;
+      color: #4b5563; font-size: 12px;
+    }
+    .mock-hero-card {
+      border-radius: 16px;
+      height: 196px;
+      background:
+        radial-gradient(circle at 75% 24%, rgba(251, 146, 60, 0.45), transparent 46%),
+        linear-gradient(135deg, #0f172a 0%, #1e3a8a 52%, #312e81 100%);
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      padding: 18px;
+      color: #ffffff;
+    }
+    .mock-hero-card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background:
+        linear-gradient(180deg, rgba(15,23,42,0.08) 0%, rgba(15,23,42,0.58) 100%);
+    }
+    .mock-hero-inner {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .mock-enter-btn {
+      background: #2563eb;
+      color: #fff;
+      font-size: 12.5px;
+      font-weight: 700;
+      padding: 9px 16px;
+      border-radius: 10px;
+      box-shadow: 0 8px 18px rgba(37, 99, 235, 0.45);
+    }
+    .mock-actions-bar {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .mock-action-chip {
+      background: #f8fafc;
+      border: 1px solid #eef2f6;
+      border-radius: 11px;
+      padding: 10px 8px;
+      text-align: center;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #334155;
+    }
+
+    /* Sections */
+    .section { padding: 56px 0; }
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 28px;
+    }
+    .section-title {
+      font-size: 26px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .section-sub {
+      font-size: 14px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    /* Download Cards Grid */
+    .dl-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+    }
+    .dl-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      position: relative;
+      transition: border-color 0.16s, box-shadow 0.16s, transform 0.16s;
+    }
+    .dl-card:hover {
+      border-color: #bfdbfe;
+      box-shadow: var(--shadow-md);
+      transform: translateY(-2px);
+    }
+    .dl-card.recommended {
+      border: 2px solid var(--primary);
+      box-shadow: 0 14px 36px rgba(37, 99, 235, 0.12);
+    }
+    .rec-ribbon {
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      background: var(--primary);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      display: none;
+    }
+    .dl-card.recommended .rec-ribbon { display: inline-flex; }
+    .os-header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .os-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .os-icon.win { background: #eff6ff; color: #2563eb; }
+    .os-icon.mac { background: #f1f5f9; color: #0f172a; }
+    .os-icon.lin { background: #fff7ed; color: #ea580c; }
+    .os-name { font-size: 18px; font-weight: 700; }
+    .os-req { font-size: 12.5px; color: var(--muted); }
+
+    .pkg-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex: 1;
+    }
+    .pkg-item {
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .pkg-item.primary-pkg {
+      background: #ffffff;
+      border-color: #dbeafe;
+    }
+    .pkg-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .pkg-label { font-size: 13.5px; font-weight: 700; color: var(--text); }
+    .pkg-size { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .pkg-file {
+      font-size: 11.5px;
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      word-break: break-all;
+    }
+    .pkg-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 2px;
+    }
+    .pkg-actions .btn { flex: 1; }
+    .pkg-actions .btn-sha { flex: 0 0 auto; }
+
+    /* Release Notes Box */
+    .notes-card {
+      margin-top: 22px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 16px 20px;
+    }
+    .notes-toggle {
+      width: 100%;
+      background: none;
+      border: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+      cursor: pointer;
+    }
+    .notes-body {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid #f1f5f9;
+      font-size: 13px;
+      color: var(--text-secondary);
+      white-space: pre-wrap;
+      word-break: break-word;
+      display: none;
+    }
+    .notes-body.open { display: block; }
+
+    /* Account Console Section */
+    .console-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 26px;
+      box-shadow: var(--shadow-sm);
+    }
+    .console-guest {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #1e3a8a 100%);
+      color: #ffffff;
+      border: none;
+      padding: 32px;
+    }
+    .console-guest h3 { font-size: 22px; font-weight: 800; margin-bottom: 6px; }
+    .console-guest p { font-size: 14px; color: #cbd5e1; max-width: 560px; }
+    .console-guest .btn-ghost {
+      background: rgba(255, 255, 255, 0.1);
+      color: #ffffff;
+      border-color: rgba(255, 255, 255, 0.25);
+    }
+    .console-guest .btn-ghost:hover { background: rgba(255, 255, 255, 0.18); }
+
+    .console-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 18px;
+    }
+    .console-user { display: flex; align-items: center; gap: 14px; }
+    .console-avatar {
+      width: 48px; height: 48px; border-radius: 14px;
+      background: linear-gradient(135deg, #2563eb, #0ea5e9);
+      color: #fff; font-size: 20px; font-weight: 800;
+      display: grid; place-items: center; text-transform: uppercase;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 2px 9px;
+      border-radius: 999px;
+    }
+    .badge-blue { background: var(--primary-soft); color: var(--primary); }
+    .badge-green { background: var(--green-soft); color: var(--green); }
+    .badge-gray { background: var(--surface-soft); color: var(--muted); }
+    .badge-amber { background: var(--amber-soft); color: var(--amber); }
+
+    .api-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 11px 14px;
+      margin-bottom: 18px;
+      font-size: 13px;
+    }
+    .device-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 14px;
+    }
+    .dev-card {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 15px;
+      background: #ffffff;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .dev-card:hover { border-color: #cbd5e1; }
+    .dev-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .dev-name { font-size: 15px; font-weight: 700; word-break: break-word; }
+    .dev-id {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+    .dev-meta { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px; }
+    .dev-foot { display: flex; gap: 8px; margin-top: auto; padding-top: 6px; border-top: 1px solid #f1f5f9; }
+
+    /* Features */
+    .feat-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 18px;
+    }
+    .feat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 22px;
+    }
+    .feat-icon {
+      width: 40px; height: 40px; border-radius: 11px;
+      background: var(--primary-soft); color: var(--primary);
+      display: grid; place-items: center;
+      margin-bottom: 14px;
+    }
+    .feat-card h3 { font-size: 15.5px; font-weight: 700; margin-bottom: 6px; }
+    .feat-card p { font-size: 13px; color: var(--muted); }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 28px 0 40px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .foot-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .foot-links { display: flex; flex-wrap: wrap; gap: 18px; }
+    .foot-links a:hover { color: var(--primary); }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(15, 23, 42, 0.52);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%;
+      max-width: 430px;
+      background: #ffffff;
+      border-radius: 20px;
+      padding: 26px;
+      box-shadow: 0 28px 64px rgba(15, 23, 42, 0.25);
+      position: relative;
+      animation: popIn 0.16s ease-out;
+    }
+    @keyframes popIn {
+      from { opacity: 0; transform: translateY(8px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .modal-close {
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      border: none;
+      background: #f1f5f9;
+      color: #475569;
+      font-size: 18px;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+    }
+    .modal-close:hover { background: #e2e8f0; color: var(--text); }
+    .auth-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: #f1f5f9;
+      padding: 4px;
+      border-radius: 12px;
+      margin-bottom: 20px;
+      margin-right: 34px;
+    }
+    .auth-tab {
+      border: none;
+      background: transparent;
+      padding: 9px 12px;
+      border-radius: 9px;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--muted);
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .auth-tab.active {
+      background: #ffffff;
+      color: var(--primary);
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+    }
+    .field { margin-bottom: 14px; }
+    .field label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+    }
+    .field input {
+      width: 100%;
+      padding: 10px 13px;
+      border-radius: 10px;
+      border: 1px solid var(--border-strong);
+      font-size: 14px;
+      color: var(--text);
+      background: #ffffff;
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .field input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px var(--primary-ring);
+    }
+    .field-hint { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+    .alert {
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 13px;
+      margin-bottom: 14px;
+      display: none;
+    }
+    .alert.show { display: block; }
+    .alert.err { background: var(--red-soft); color: #991b1b; border: 1px solid #fecaca; }
+    .alert.ok { background: var(--green-soft); color: #166534; border: 1px solid #bbf7d0; }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: #111827;
+      color: #ffffff;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.24);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.2s ease;
+      z-index: 200;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    .hidden { display: none !important; }
+
+    @media (max-width: 980px) {
+      .hero { grid-template-columns: 1fr; padding: 36px 0 44px; gap: 28px; }
+      .dl-grid { grid-template-columns: 1fr; }
+      .feat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .nav-links { display: none; }
+    }
+    @media (max-width: 560px) {
+      .feat-grid { grid-template-columns: 1fr; }
+      .app-mockup { grid-template-columns: 1fr; }
+      .mock-side { display: none; }
+      .brand-tag { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Header -->
+  <header class="nav-wrap">
+    <div class="nav">
+      <a href="#top" class="brand">
+        <span class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2.5" y="4" width="19" height="13" rx="2.5"></rect>
+            <path d="M8 21h8M12 17v4"></path>
+            <circle cx="12" cy="10.5" r="2.2" fill="#93c5fd" stroke="none"></circle>
+          </svg>
+        </span>
+        <span>CrossDesk</span>
+        <span class="brand-tag">私有远控</span>
+      </a>
+
+      <nav class="nav-links" aria-label="主导航">
+        <a href="#top">客户端下载</a>
+        <a href="#downloads">全平台版本</a>
+        <a href="#account-section">账号与设备</a>
+        <a href="#features">核心特性</a>
+        <a id="nav-web-client" href="https://uu.chengyifei.top:8443" target="_blank" rel="noopener">网页版直连 ↗</a>
+      </nav>
+
+      <div class="nav-actions" id="nav-guest">
+        <button class="btn btn-ghost btn-sm" onclick="openAuthModal('login')">登录</button>
+        <button class="btn btn-primary btn-sm" onclick="openAuthModal('register')">邀请码注册</button>
+      </div>
+
+      <div class="nav-actions hidden" id="nav-authed">
+        <button class="user-pill" onclick="scrollToAccount()" title="查看我的账号与设备">
+          <span class="user-avatar" id="nav-avatar">U</span>
+          <span id="nav-username">用户</span>
+        </button>
+        <a id="nav-admin-link" href="/admin" class="btn btn-soft btn-sm hidden">管理后台</a>
+        <button class="btn btn-ghost btn-sm" onclick="logout()">退出</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Hero -->
+  <section id="top" class="hero-bg">
+    <div class="container hero">
+      <div>
+        <div class="env-badge" id="env-badge">
+          <span class="pulse-dot"></span>
+          <span id="env-badge-text">正在识别当前操作系统与最新版本...</span>
+        </div>
+        <h1>极速、私密的<br/><span>全平台远程控制</span></h1>
+        <p class="hero-desc">
+          基于专属私有中继节点构建，登录账号即可自动同步常用主机、一键免密进入桌面，支持隐私黑屏保护、独占接管与应用内自动更新重连。
+        </p>
+
+        <div class="hero-cta-box">
+          <div class="hero-cta-row">
+            <a id="primary-dl-btn" class="btn btn-primary btn-lg" href="#downloads">
+              <span id="primary-dl-icon"></span>
+              <span id="primary-dl-label">获取最新客户端</span>
+            </a>
+            <a id="secondary-dl-btn" class="btn btn-ghost btn-lg hidden" href="#downloads">备用格式</a>
+          </div>
+          <div class="hero-note" id="hero-note"></div>
+          <div class="hero-meta">
+            <span class="meta-chip">最新版本：<strong id="hero-version">加载中...</strong></span>
+            <span class="meta-chip">发布日期：<span id="hero-date">--</span></span>
+            <span class="meta-chip" id="hero-size-wrap">大小：<span id="hero-size">--</span></span>
+            <button class="link-btn" id="hero-sha-btn" onclick="copyPrimarySha()">复制 SHA256</button>
+            <a class="link-btn" href="#downloads">全部平台 ↓</a>
+          </div>
+        </div>
+      </div>
+
+      <!-- UU Remote Style Desktop Mockup -->
+      <div class="app-mockup" aria-hidden="true">
+        <div class="mock-side">
+          <div class="mock-dots"><i></i><i></i><i></i></div>
+          <div class="mock-sec-title">我的设备</div>
+          <div class="mock-nav-item active">
+            <span>办公主机</span>
+            <span class="mock-dot-on"></span>
+          </div>
+          <div class="mock-nav-item">
+            <span>MacBook Pro</span>
+            <span class="mock-dot-on"></span>
+          </div>
+          <div class="mock-nav-item">
+            <span>Ubuntu 节点</span>
+          </div>
+          <div class="mock-sec-title">远程协助</div>
+          <div class="mock-nav-item">开始协助</div>
+          <div class="mock-nav-item">收藏设备</div>
+        </div>
+        <div class="mock-main">
+          <div class="mock-top">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="mock-status-pill"><b></b>在线</span>
+              <span class="mock-device-name">办公主机 · Win11</span>
+            </div>
+            <div class="mock-circles">
+              <span>⊞</span>
+              <span>🔔</span>
+              <span>👤</span>
+            </div>
+          </div>
+          <div class="mock-hero-card">
+            <div class="mock-hero-inner">
+              <div>
+                <div style="font-size:11px;opacity:0.82;">专属私密中继 · 超低延迟</div>
+                <div style="font-size:15px;font-weight:700;margin-top:2px;">已绑定账号 · 一键免密直连</div>
+              </div>
+              <div class="mock-enter-btn">进入桌面 →</div>
+            </div>
+          </div>
+          <div class="mock-actions-bar">
+            <div class="mock-action-chip">📁 文件传输</div>
+            <div class="mock-action-chip">👁 仅观看模式</div>
+            <div class="mock-action-chip">🛡 隐私黑屏</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- All Platform Downloads -->
+  <section id="downloads" class="section">
+    <div class="container">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title">全平台最新版本下载</h2>
+          <p class="section-sub">自动同步 GitHub Releases 最新构建，支持客户端内一键升级与自动重连。</p>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;">
+          <button class="btn btn-ghost btn-sm" id="refresh-release-btn" onclick="loadReleases(true)">刷新版本</button>
+          <a id="github-release-link" class="btn btn-soft btn-sm" href="https://github.com/FrierenXd/crossdesk/releases/latest" target="_blank" rel="noopener">GitHub Releases ↗</a>
+        </div>
+      </div>
+
+      <div class="dl-grid">
+        <!-- Windows -->
+        <div class="dl-card" id="card-windows">
+          <span class="rec-ribbon">当前系统推荐</span>
+          <div class="os-header">
+            <div class="os-icon win">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M3 4.5l7.5-1.1v7.6H3V4.5zm8.7-1.3L21 2v9h-9.3V3.2zM3 12.2h7.5v7.5L3 18.6v-6.4zm8.7 0H21V21l-9.3-1.3v-7.5z"/>
+              </svg>
+            </div>
+            <div>
+              <div class="os-name">Windows</div>
+              <div class="os-req">Windows 10 / 11 (x64)</div>
+            </div>
+          </div>
+          <div class="pkg-list" id="pkg-list-windows">
+            <div class="pkg-item">正在加载 Windows 安装包...</div>
+          </div>
+        </div>
+
+        <!-- macOS -->
+        <div class="dl-card" id="card-macos">
+          <span class="rec-ribbon">当前系统推荐</span>
+          <div class="os-header">
+            <div class="os-icon mac">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.79-.96 2.84 1.04.08 2.09-.52 2.72-1.3z"/>
+              </svg>
+            </div>
+            <div>
+              <div class="os-name">macOS</div>
+              <div class="os-req">macOS 14+ · Apple Silicon (arm64)</div>
+            </div>
+          </div>
+          <div class="pkg-list" id="pkg-list-macos">
+            <div class="pkg-item">正在加载 macOS 安装包...</div>
+          </div>
+        </div>
+
+        <!-- Linux -->
+        <div class="dl-card" id="card-linux">
+          <span class="rec-ribbon">当前系统推荐</span>
+          <div class="os-header">
+            <div class="os-icon lin">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+                <path d="M7 9l3 3-3 3M13 15h4"></path>
+              </svg>
+            </div>
+            <div>
+              <div class="os-name">Linux</div>
+              <div class="os-req">amd64 / x86_64 · DEB / RPM</div>
+            </div>
+          </div>
+          <div class="pkg-list" id="pkg-list-linux">
+            <div class="pkg-item">正在加载 Linux 安装包...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Release Notes -->
+      <div class="notes-card">
+        <button class="notes-toggle" onclick="toggleReleaseNotes()">
+          <span id="notes-title">查看当前版本更新日志</span>
+          <span id="notes-arrow">展开 ▾</span>
+        </button>
+        <div class="notes-body" id="notes-body">暂无更新日志</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Account & Devices Portal -->
+  <section id="account-section" class="section" style="padding-top:12px;">
+    <div class="container">
+      <!-- Guest Banner -->
+      <div class="console-card console-guest" id="account-guest-card">
+        <div>
+          <h3>账号中心 · 绑定主机与云端同步</h3>
+          <p>团队私有部署已关闭开放注册。拥有账号或管理员邀请码的用户可直接在此登录 / 注册，管理名下设备并在桌面端实现免密快速连接。</p>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button class="btn btn-primary btn-lg" onclick="openAuthModal('login')">立即登录</button>
+          <button class="btn btn-ghost btn-lg" onclick="openAuthModal('register')">邀请码注册</button>
+        </div>
+      </div>
+
+      <!-- Logged-in Console -->
+      <div class="console-card hidden" id="account-console-card">
+        <div class="console-top">
+          <div class="console-user">
+            <div class="console-avatar" id="console-avatar">U</div>
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <strong style="font-size:18px;" id="console-display-name">用户</strong>
+                <span class="badge badge-blue" id="console-role">成员</span>
+              </div>
+              <div style="font-size:13px;color:var(--muted);" id="console-username">@username</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-primary btn-sm" onclick="openDeviceModal()">+ 添加常用主机</button>
+            <button class="btn btn-ghost btn-sm" onclick="loadUserDevices()">刷新设备</button>
+            <button class="btn btn-ghost btn-sm" onclick="openPwdModal()">修改密码</button>
+            <a id="console-admin-btn" href="/admin" class="btn btn-soft btn-sm hidden">进入管理后台 ↗</a>
+            <button class="btn btn-danger-soft btn-sm" onclick="logout()">退出登录</button>
+          </div>
+        </div>
+
+        <div class="api-bar">
+          <div>
+            <span style="color:var(--muted);">客户端账号接口地址：</span>
+            <span class="meta-code" id="client-api-url">https://uu.chengyifei.top/account/api/v1</span>
+          </div>
+          <button class="btn btn-ghost btn-sm" onclick="copyText(document.getElementById('client-api-url').textContent, '已复制账号接口地址')">复制地址</button>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+          <h3 style="font-size:16px;font-weight:700;">我的绑定与常用设备 (<span id="device-count">0</span>)</h3>
+          <span style="font-size:12.5px;color:var(--muted);">在桌面端登录同一账号即可一键连接</span>
+        </div>
+
+        <div class="device-grid" id="device-grid"></div>
+        <div id="device-empty" class="hidden" style="text-align:center;padding:32px 16px;color:var(--muted);font-size:14px;border:1px dashed var(--border-strong);border-radius:14px;">
+          暂无已绑定设备。下载桌面客户端登录后可自动绑定本机，或点击右上角「+ 添加常用主机」。
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Core Features -->
+  <section id="features" class="section" style="padding-top:12px;">
+    <div class="container">
+      <div class="section-head">
+        <div>
+          <h2 class="section-title">专为团队与个人打造</h2>
+          <p class="section-sub">自建节点、账号体系、隐私防护与自动升级全链路打通。</p>
+        </div>
+      </div>
+      <div class="feat-grid">
+        <div class="feat-card">
+          <div class="feat-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+          </div>
+          <h3>账号云端同步</h3>
+          <p>绑定常用主机，随时查看设备在线与受控状态，一键点击即可免密直连进入桌面。</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </div>
+          <h3>隐私黑屏与安全隔离</h3>
+          <p>支持被控端隐私黑屏保护、正在被控接管提醒，退出账号自动清理本地敏感连接记录。</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 1-9 9m9-9a9 9 0 0 0-9-9m9 9H3m9 9a9 9 0 0 1-9-9m9 9c1.66 0 3-4.03 3-9s-1.34-9-3-9m0 18c-1.66 0-3-4.03-3-9s1.34-9 3-9"/></svg>
+          </div>
+          <h3>专属私密中继</h3>
+          <p>内置专属自建中继与信令服务，支持 P2P 优先打洞与高速转发，亦可通过网页端直连控制。</p>
+        </div>
+        <div class="feat-card">
+          <div class="feat-icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          </div>
+          <h3>自动升级断线重连</h3>
+          <p>Ed25519 签名校验应用内更新，远控期间远程升级被控端后自动等待重启并恢复连接。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer>
+    <div class="container foot-inner">
+      <div>CrossDesk 私有远程桌面 · <strong>uu.chengyifei.top</strong></div>
+      <div class="foot-links">
+        <a href="#downloads">下载客户端</a>
+        <a id="foot-web-client" href="https://uu.chengyifei.top:8443" target="_blank" rel="noopener">网页版远控</a>
+        <a href="/admin">管理员控制台</a>
+        <a id="foot-github" href="https://github.com/FrierenXd/crossdesk/releases" target="_blank" rel="noopener">GitHub Releases</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Auth Modal (Login / Register) -->
+  <div class="modal-backdrop" id="auth-modal" onclick="backdropClose(event, 'auth-modal')">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+      <button class="modal-close" onclick="closeModal('auth-modal')" aria-label="关闭">×</button>
+      <h3 id="auth-modal-title" style="font-size:19px;font-weight:800;margin-bottom:14px;">CrossDesk 账号</h3>
+      <div class="auth-tabs">
+        <button class="auth-tab active" id="tab-login" onclick="switchAuthTab('login')">账号登录</button>
+        <button class="auth-tab" id="tab-register" onclick="switchAuthTab('register')">邀请码注册</button>
+      </div>
+
+      <div class="alert" id="auth-alert"></div>
+
+      <!-- Login Form -->
+      <form id="form-login" onsubmit="submitLogin(event)">
+        <div class="field">
+          <label for="login-user">用户名</label>
+          <input id="login-user" type="text" autocomplete="username" placeholder="请输入用户名" required />
+        </div>
+        <div class="field">
+          <label for="login-pass">密码</label>
+          <input id="login-pass" type="password" autocomplete="current-password" placeholder="请输入密码" required />
+        </div>
+        <button class="btn btn-primary" style="width:100%;padding:12px;" type="submit" id="btn-login-submit">登录账号</button>
+      </form>
+
+      <!-- Register Form -->
+      <form id="form-register" class="hidden" onsubmit="submitRegister(event)">
+        <div class="field">
+          <label for="reg-invite">团队邀请码 *</label>
+          <input id="reg-invite" type="text" placeholder="向管理员获取邀请码" required style="text-transform:uppercase;letter-spacing:0.06em;" />
+          <div class="field-hint">私有部署已关闭开放注册，需凭有效邀请码创建账号。</div>
+        </div>
+        <div class="field">
+          <label for="reg-user">用户名 *</label>
+          <input id="reg-user" type="text" autocomplete="username" placeholder="3-32位字母、数字、下划线或点" required />
+        </div>
+        <div class="field">
+          <label for="reg-name">显示昵称（选填）</label>
+          <input id="reg-name" type="text" placeholder="例如：张三的笔记本" />
+        </div>
+        <div class="field">
+          <label for="reg-pass">登录密码 *</label>
+          <input id="reg-pass" type="password" autocomplete="new-password" placeholder="至少 6 位字符" required minlength="6" />
+        </div>
+        <div class="field">
+          <label for="reg-pass2">确认密码 *</label>
+          <input id="reg-pass2" type="password" autocomplete="new-password" placeholder="再次输入密码" required minlength="6" />
+        </div>
+        <button class="btn btn-primary" style="width:100%;padding:12px;" type="submit" id="btn-reg-submit">验证邀请码并注册</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add/Edit Device Modal -->
+  <div class="modal-backdrop" id="device-modal" onclick="backdropClose(event, 'device-modal')">
+    <div class="modal" role="dialog" aria-modal="true">
+      <button class="modal-close" onclick="closeModal('device-modal')" aria-label="关闭">×</button>
+      <h3 style="font-size:18px;font-weight:800;margin-bottom:14px;" id="device-modal-title">添加常用主机</h3>
+      <div class="alert" id="device-alert"></div>
+      <form onsubmit="submitDevice(event)">
+        <div class="field">
+          <label for="dev-id">设备 ID *</label>
+          <input id="dev-id" type="text" placeholder="例如：123 456 789" required />
+        </div>
+        <div class="field">
+          <label for="dev-alias">设备备注</label>
+          <input id="dev-alias" type="text" placeholder="例如：公司台式机" />
+        </div>
+        <div class="field">
+          <label for="dev-group">分组</label>
+          <input id="dev-group" type="text" placeholder="默认分组" />
+        </div>
+        <div class="field">
+          <label for="dev-pass">访问密码（选填，用于免密直连）</label>
+          <input id="dev-pass" type="password" placeholder="留空则不修改或连接时手动输入" />
+        </div>
+        <button class="btn btn-primary" style="width:100%;padding:11px;" type="submit" id="btn-dev-submit">保存设备</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Change Password Modal -->
+  <div class="modal-backdrop" id="pwd-modal" onclick="backdropClose(event, 'pwd-modal')">
+    <div class="modal" role="dialog" aria-modal="true">
+      <button class="modal-close" onclick="closeModal('pwd-modal')" aria-label="关闭">×</button>
+      <h3 style="font-size:18px;font-weight:800;margin-bottom:14px;">修改登录密码</h3>
+      <div class="alert" id="pwd-alert"></div>
+      <form onsubmit="submitChangePassword(event)">
+        <div class="field">
+          <label for="pwd-old">当前密码</label>
+          <input id="pwd-old" type="password" autocomplete="current-password" required />
+        </div>
+        <div class="field">
+          <label for="pwd-new">新密码（至少 6 位）</label>
+          <input id="pwd-new" type="password" autocomplete="new-password" minlength="6" required />
+        </div>
+        <div class="field">
+          <label for="pwd-new2">确认新密码</label>
+          <input id="pwd-new2" type="password" autocomplete="new-password" minlength="6" required />
+        </div>
+        <button class="btn btn-primary" style="width:100%;padding:11px;" type="submit">确认修改</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const API_BASE = '/api/v1';
+    const TOKEN_KEY = 'crossdesk_portal_access_token';
+    const REFRESH_KEY = 'crossdesk_portal_refresh_token';
+
+    let releaseData = null;
+    let envInfo = { os: 'windows', arch: 'x64', linuxPkg: 'deb', label: 'Windows 64位', note: '' };
+    let primaryAsset = null;
+    let currentUser = null;
+    let editingDeviceId = null;
+
+    const ERROR_MAP = {
+      invalid_credentials: '用户名或密码错误，请检查后重试',
+      account_disabled: '该账号已被管理员停用',
+      invite_required: '当前未开放公开注册，请填写团队邀请码',
+      invalid_invite: '邀请码无效、已过期或已用尽',
+      username_exists: '该用户名已被注册，请换一个',
+      invalid_username: '用户名需为 3-32 位字母、数字、下划线、点或连字符',
+      invalid_password: '密码长度需在 6-128 位之间',
+      invalid_device_id: '设备 ID 格式不正确（需 6-32 位数字）',
+      unauthorized: '登录状态已过期，请重新登录',
+      rate_limited: '操作过于频繁，请稍后再试'
+    };
+
+    const SVG_DOWNLOAD = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
+
+    function escapeHtml(s) {
+      return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function formatSize(bytes) {
+      if (!bytes || bytes <= 0) return '--';
+      return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    function formatPeerId(id) {
+      const digits = String(id || '').replace(/\D/g, '');
+      if (digits.length === 9) return digits.replace(/(\d{3})(\d{3})(\d{3})/, '$1 $2 $3');
+      return id || '';
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => el.classList.remove('show'), 2400);
+    }
+
+    async function copyText(text, successMsg) {
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast(successMsg || '已复制到剪贴板');
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+        showToast(successMsg || '已复制到剪贴板');
+      }
+    }
+
+    function copyPrimarySha() {
+      if (!primaryAsset || !primaryAsset.sha256) {
+        showToast('暂无可复制的校验码');
+        return;
+      }
+      copyText(primaryAsset.sha256, '已复制 SHA256 校验码');
+    }
+
+    function detectMacAppleSilicon() {
+      try {
+        const canvas = document.createElement('canvas');
+        const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+        if (gl) {
+          const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+          const renderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+          if (renderer && /Apple\s*(M\d|GPU)/i.test(renderer)) return 'arm64';
+          if (renderer && /Intel|AMD|Radeon|NVIDIA/i.test(renderer)) return 'x64';
+        }
+      } catch {}
+      return 'arm64';
+    }
+
+    async function detectEnvironment() {
+      const ua = navigator.userAgent || '';
+      const plat = (navigator.platform || '').toLowerCase();
+      let os = 'windows';
+      let arch = 'x64';
+      let linuxPkg = 'deb';
+      let label = 'Windows 64位';
+      let note = '';
+
+      let hints = null;
+      if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+        try {
+          hints = await navigator.userAgentData.getHighEntropyValues(['platform', 'architecture', 'bitness']);
+        } catch {}
+      }
+
+      const platformName = ((hints && hints.platform) || navigator.platform || ua).toLowerCase();
+      const rawArch = ((hints && hints.architecture) || '').toLowerCase();
+
+      if (/iphone|ipad|ipod/i.test(ua) || (platformName.includes('mac') && navigator.maxTouchPoints > 1)) {
+        os = 'mobile';
+        label = 'iOS / iPadOS 移动设备';
+        note = '当前为移动端浏览器，可直接使用「网页版远控」，或在下方复制电脑端安装包地址。';
+      } else if (/android/i.test(ua) || platformName.includes('android')) {
+        os = 'mobile';
+        label = 'Android 移动设备';
+        note = '当前为移动端浏览器，可直接使用「网页版远控」，或在下方下载桌面端安装包。';
+      } else if (platformName.includes('mac') || /mac os x|macintosh/i.test(ua)) {
+        os = 'macos';
+        if (rawArch.includes('arm')) arch = 'arm64';
+        else if (rawArch.includes('x86')) arch = 'x64';
+        else arch = detectMacAppleSilicon();
+        label = arch === 'arm64' ? 'macOS · Apple Silicon (M 系列)' : 'macOS · Intel 芯片';
+        if (arch === 'x64') {
+          note = '检测到 Intel Mac，目前最新构建主要面向 Apple Silicon (arm64)，也可通过网页版直连控制。';
+        }
+      } else if (platformName.includes('win') || /windows/i.test(ua)) {
+        os = 'windows';
+        arch = rawArch.includes('arm') ? 'arm64' : 'x64';
+        label = 'Windows 64位';
+      } else if (platformName.includes('linux') || /linux|x11/i.test(ua)) {
+        os = 'linux';
+        arch = /aarch64|arm64/i.test(ua) || rawArch.includes('arm') ? 'arm64' : 'x64';
+        if (/fedora|centos|rhel|red hat|rocky|alma|suse|opensuse/i.test(ua)) {
+          linuxPkg = 'rpm';
+          label = 'Linux (RPM / RedHat 系 · amd64)';
+        } else {
+          linuxPkg = 'deb';
+          label = 'Linux (Ubuntu / Debian · amd64)';
+        }
+        if (arch === 'arm64') {
+          note = '当前 Linux 发行包为 amd64 (x86_64) 架构。';
+        }
+      }
+
+      envInfo = { os, arch, linuxPkg, label, note };
+      renderDownloads();
+    }
+
+    async function loadReleases(force = false) {
+      const btn = document.getElementById('refresh-release-btn');
+      if (force) {
+        btn.disabled = true;
+        btn.textContent = '刷新中...';
+      }
+      try {
+        const url = `${API_BASE}/releases/latest${force ? '?refresh=1' : ''}`;
+        const res = await fetch(url, { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        releaseData = await res.json();
+        renderDownloads();
+        if (force) showToast('已同步最新版本 v' + (releaseData.latest_version || ''));
+      } catch (err) {
+        document.getElementById('env-badge-text').textContent = `已识别当前系统：${envInfo.label}（版本信息拉取失败，可前往 GitHub Releases）`;
+        if (force) showToast('拉取版本失败，请稍后重试');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '刷新版本';
+      }
+    }
+
+    function renderDownloads() {
+      const badge = document.getElementById('env-badge-text');
+      const primaryBtn = document.getElementById('primary-dl-btn');
+      const primaryIcon = document.getElementById('primary-dl-icon');
+      const primaryLabel = document.getElementById('primary-dl-label');
+      const secondaryBtn = document.getElementById('secondary-dl-btn');
+      const heroNote = document.getElementById('hero-note');
+
+      ['windows', 'macos', 'linux'].forEach(k => {
+        document.getElementById('card-' + k).classList.toggle('recommended', envInfo.os === k);
+      });
+
+      if (envInfo.note) {
+        heroNote.textContent = envInfo.note;
+        heroNote.classList.add('show');
+      } else {
+        heroNote.classList.remove('show');
+      }
+
+      if (!releaseData) {
+        badge.textContent = `已识别当前环境：${envInfo.label} · 正在同步最新版本...`;
+        return;
+      }
+
+      const dls = releaseData.downloads || {};
+      const ver = releaseData.latest_version || releaseData.version || '--';
+      const rDate = releaseData.release_date || '--';
+      const webUrl = releaseData.web_client_url || 'https://uu.chengyifei.top:8443';
+      const ghUrl = releaseData.release_url || 'https://github.com/FrierenXd/crossdesk/releases/latest';
+
+      document.getElementById('hero-version').textContent = 'v' + ver;
+      document.getElementById('hero-date').textContent = rDate;
+      document.getElementById('github-release-link').href = ghUrl;
+      document.getElementById('nav-web-client').href = webUrl;
+      document.getElementById('foot-web-client').href = webUrl;
+      document.getElementById('notes-title').textContent = `v${ver} 更新日志 (${rDate})`;
+      document.getElementById('notes-body').textContent = (releaseData.release_notes || '本次发布包含最新桌面端功能与优化。').trim();
+
+      let primary = null;
+      let primaryText = '下载最新客户端';
+      let secondary = null;
+      let secondaryText = '';
+
+      if (envInfo.os === 'windows') {
+        primary = dls['windows-x64'];
+        primaryText = '立即下载 Windows 安装版 (.exe)';
+        secondary = dls['windows-x64-portable'];
+        secondaryText = '便携版 (.zip)';
+      } else if (envInfo.os === 'macos') {
+        primary = dls['macos-arm64'];
+        primaryText = '立即下载 macOS 安装包 (.pkg)';
+        secondary = { url: webUrl };
+        secondaryText = '网页版直连 ↗';
+      } else if (envInfo.os === 'linux') {
+        if (envInfo.linuxPkg === 'rpm' && dls['linux-amd64-rpm']) {
+          primary = dls['linux-amd64-rpm'];
+          primaryText = '立即下载 Linux RPM (.rpm)';
+          secondary = dls['linux-amd64'];
+          secondaryText = 'Debian/Ubuntu (.deb)';
+        } else {
+          primary = dls['linux-amd64'];
+          primaryText = '立即下载 Linux DEB (.deb)';
+          secondary = dls['linux-amd64-rpm'];
+          secondaryText = 'RHEL/Fedora (.rpm)';
+        }
+      } else {
+        primary = { url: webUrl, size: 0 };
+        primaryText = '打开网页版远程控制 ↗';
+        secondary = null;
+      }
+
+      primaryAsset = primary && primary.sha256 ? primary : null;
+      badge.textContent = `已自动识别当前系统：${envInfo.label} · 最新 v${ver}`;
+      primaryIcon.innerHTML = SVG_DOWNLOAD;
+      primaryLabel.textContent = primaryText;
+      primaryBtn.href = (primary && primary.url) || ghUrl;
+      primaryBtn.target = envInfo.os === 'mobile' ? '_blank' : '_self';
+
+      if (secondary && secondary.url) {
+        secondaryBtn.href = secondary.url;
+        secondaryBtn.textContent = secondaryText;
+        secondaryBtn.target = secondary.url === webUrl ? '_blank' : '_self';
+        secondaryBtn.classList.remove('hidden');
+      } else {
+        secondaryBtn.classList.add('hidden');
+      }
+
+      document.getElementById('hero-size').textContent = primary && primary.size ? formatSize(primary.size) : '--';
+      document.getElementById('hero-size-wrap').style.display = primary && primary.size ? 'inline-flex' : 'none';
+      document.getElementById('hero-sha-btn').style.display = primaryAsset ? 'inline-flex' : 'none';
+
+      renderPkgList('pkg-list-windows', [
+        { key: 'windows-x64', label: '标准安装版 (.exe)', primary: true, desc: '推荐 · 支持系统服务、开机自启与隐私屏' },
+        { key: 'windows-x64-portable', label: '便携免安装版 (.zip)', primary: false, desc: '解压即用，适合 U 盘或临时协助' }
+      ], dls);
+
+      renderPkgList('pkg-list-macos', [
+        { key: 'macos-arm64', label: 'Apple Silicon 安装包 (.pkg)', primary: true, desc: '适配 M1 / M2 / M3 / M4 芯片 · macOS 14+' }
+      ], dls);
+
+      renderPkgList('pkg-list-linux', [
+        { key: 'linux-amd64', label: 'Ubuntu / Debian (.deb)', primary: true, desc: 'x86_64 标准桌面版' },
+        { key: 'linux-amd64-rpm', label: 'RHEL / CentOS / Fedora (.rpm)', primary: false, desc: 'x86_64 EL9 兼容包' },
+        { key: 'linux-amd64-virtual-desktop-xfce', label: 'XFCE 虚拟桌面版 (.deb)', primary: false, desc: '无显示器服务器专用虚拟桌面' }
+      ], dls);
+    }
+
+    function renderPkgList(elId, specs, downloads) {
+      const el = document.getElementById(elId);
+      const html = specs.map(spec => {
+        const item = downloads[spec.key];
+        if (!item || !item.url) {
+          return `<div class="pkg-item"><div class="pkg-top"><span class="pkg-label">${escapeHtml(spec.label)}</span><span class="pkg-size">暂未发布</span></div></div>`;
+        }
+        const shaShort = item.sha256 ? item.sha256.slice(0, 12) + '…' : '';
+        return `
+          <div class="pkg-item ${spec.primary ? 'primary-pkg' : ''}">
+            <div class="pkg-top">
+              <span class="pkg-label">${escapeHtml(spec.label)}</span>
+              <span class="pkg-size">${formatSize(item.size)}</span>
+            </div>
+            <div style="font-size:12px;color:var(--text-secondary);">${escapeHtml(spec.desc)}</div>
+            <div class="pkg-file" title="${escapeHtml(item.filename)}">${escapeHtml(item.filename)}</div>
+            <div class="pkg-actions">
+              <a class="btn ${spec.primary ? 'btn-primary' : 'btn-ghost'} btn-sm" href="${escapeHtml(item.url)}">下载</a>
+              ${item.sha256 ? `<button class="btn btn-ghost btn-sm btn-sha" onclick="copyText('${escapeHtml(item.sha256)}', '已复制 ${escapeHtml(spec.label)} SHA256')" title="SHA256: ${escapeHtml(item.sha256)}">SHA256 ${shaShort}</button>` : ''}
+            </div>
+          </div>`;
+      }).join('');
+      el.innerHTML = html;
+    }
+
+    function toggleReleaseNotes() {
+      const body = document.getElementById('notes-body');
+      const arrow = document.getElementById('notes-arrow');
+      const open = body.classList.toggle('open');
+      arrow.textContent = open ? '收起 ▴' : '展开 ▾';
+    }
+
+    /* --- Auth & Account API --- */
+    function getAccessToken() { return localStorage.getItem(TOKEN_KEY) || ''; }
+    function getRefreshToken() { return localStorage.getItem(REFRESH_KEY) || ''; }
+    function saveTokens(access, refresh) {
+      if (access) localStorage.setItem(TOKEN_KEY, access);
+      if (refresh) localStorage.setItem(REFRESH_KEY, refresh);
+    }
+    function clearTokens() {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(REFRESH_KEY);
+    }
+
+    async function tryRefreshTokens() {
+      const rt = getRefreshToken();
+      if (!rt) return false;
+      try {
+        const res = await fetch(API_BASE + '/auth/refresh', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: rt, device_label: 'Web Portal' })
+        });
+        if (!res.ok) return false;
+        const data = await res.json();
+        if (data.access_token) {
+          saveTokens(data.access_token, data.refresh_token);
+          return true;
+        }
+      } catch {}
+      return false;
+    }
+
+    async function apiFetch(path, opts = {}, retry = true) {
+      const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+      const token = getAccessToken();
+      if (token) headers['Authorization'] = 'Bearer ' + token;
+      const res = await fetch(API_BASE + path, Object.assign({}, opts, { headers }));
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401 && retry && getRefreshToken()) {
+        const ok = await tryRefreshTokens();
+        if (ok) return apiFetch(path, opts, false);
+        clearTokens();
+        setAuthedUser(null);
+      }
+      if (!res.ok) {
+        const msg = ERROR_MAP[data.error] || data.message || ('请求失败 (' + res.status + ')');
+        throw new Error(msg);
+      }
+      return data;
+    }
+
+    function setAlert(id, msg, ok = false) {
+      const el = document.getElementById(id);
+      if (!msg) {
+        el.className = 'alert';
+        el.textContent = '';
+        return;
+      }
+      el.className = 'alert show ' + (ok ? 'ok' : 'err');
+      el.textContent = msg;
+    }
+
+    function openAuthModal(tab = 'login') {
+      setAlert('auth-alert', '');
+      switchAuthTab(tab);
+      document.getElementById('auth-modal').classList.add('open');
+      setTimeout(() => {
+        const target = tab === 'login' ? 'login-user' : 'reg-invite';
+        document.getElementById(target).focus();
+      }, 40);
+    }
+
+    function switchAuthTab(tab) {
+      const isLogin = tab === 'login';
+      document.getElementById('tab-login').classList.toggle('active', isLogin);
+      document.getElementById('tab-register').classList.toggle('active', !isLogin);
+      document.getElementById('form-login').classList.toggle('hidden', !isLogin);
+      document.getElementById('form-register').classList.toggle('hidden', isLogin);
+      setAlert('auth-alert', '');
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.remove('open');
+    }
+
+    function backdropClose(ev, id) {
+      if (ev.target.id === id) closeModal(id);
+    }
+
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        ['auth-modal', 'device-modal', 'pwd-modal'].forEach(closeModal);
+      }
+    });
+
+    async function submitLogin(e) {
+      e.preventDefault();
+      setAlert('auth-alert', '');
+      const btn = document.getElementById('btn-login-submit');
+      btn.disabled = true;
+      try {
+        const username = document.getElementById('login-user').value.trim();
+        const password = document.getElementById('login-pass').value;
+        const data = await apiFetch('/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ username, password, device_label: 'Web Portal' })
+        }, false);
+        saveTokens(data.access_token, data.refresh_token);
+        setAuthedUser(data.user);
+        closeModal('auth-modal');
+        document.getElementById('login-pass').value = '';
+        showToast('登录成功，欢迎回来！');
+        loadUserDevices();
+      } catch (err) {
+        setAlert('auth-alert', err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function submitRegister(e) {
+      e.preventDefault();
+      setAlert('auth-alert', '');
+      const pass = document.getElementById('reg-pass').value;
+      const pass2 = document.getElementById('reg-pass2').value;
+      if (pass !== pass2) {
+        setAlert('auth-alert', '两次输入的密码不一致');
+        return;
+      }
+      const btn = document.getElementById('btn-reg-submit');
+      btn.disabled = true;
+      try {
+        const payload = {
+          invite_code: document.getElementById('reg-invite').value.trim().toUpperCase(),
+          username: document.getElementById('reg-user').value.trim(),
+          display_name: document.getElementById('reg-name').value.trim(),
+          password: pass,
+          device_label: 'Web Portal'
+        };
+        const data = await apiFetch('/auth/register', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        }, false);
+        saveTokens(data.access_token, data.refresh_token);
+        setAuthedUser(data.user);
+        closeModal('auth-modal');
+        document.getElementById('form-register').reset();
+        showToast('注册成功并已自动登录！');
+        loadUserDevices();
+      } catch (err) {
+        setAlert('auth-alert', err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function logout() {
+      const rt = getRefreshToken();
+      if (rt) {
+        fetch(API_BASE + '/auth/logout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: rt })
+        }).catch(() => {});
+      }
+      clearTokens();
+      setAuthedUser(null);
+      showToast('已退出登录');
+    }
+
+    function setAuthedUser(user) {
+      currentUser = user;
+      const authed = !!user;
+      document.getElementById('nav-guest').classList.toggle('hidden', authed);
+      document.getElementById('nav-authed').classList.toggle('hidden', !authed);
+      document.getElementById('account-guest-card').classList.toggle('hidden', authed);
+      document.getElementById('account-console-card').classList.toggle('hidden', !authed);
+
+      if (!user) return;
+      const display = user.display_name || user.username || '用户';
+      const initial = display.slice(0, 1).toUpperCase();
+      const isAdmin = user.role === 'admin';
+
+      document.getElementById('nav-avatar').textContent = initial;
+      document.getElementById('nav-username').textContent = display;
+      document.getElementById('nav-admin-link').classList.toggle('hidden', !isAdmin);
+
+      document.getElementById('console-avatar').textContent = initial;
+      document.getElementById('console-display-name').textContent = display;
+      document.getElementById('console-username').textContent = '@' + user.username;
+      document.getElementById('console-role').textContent = isAdmin ? '管理员' : '团队成员';
+      document.getElementById('console-admin-btn').classList.toggle('hidden', !isAdmin);
+      document.getElementById('client-api-url').textContent = window.location.origin + '/account/api/v1';
+    }
+
+    function scrollToAccount() {
+      document.getElementById('account-section').scrollIntoView({ behavior: 'smooth' });
+    }
+
+    async function loadUserDevices() {
+      if (!currentUser) return;
+      try {
+        const data = await apiFetch('/devices');
+        const list = data.devices || [];
+        document.getElementById('device-count').textContent = list.length;
+        const grid = document.getElementById('device-grid');
+        const empty = document.getElementById('device-empty');
+        if (list.length === 0) {
+          grid.innerHTML = '';
+          empty.classList.remove('hidden');
+          return;
+        }
+        empty.classList.add('hidden');
+        grid.innerHTML = list.map(d => {
+          const title = d.alias || d.hostname || ('设备 ' + formatPeerId(d.device_id));
+          const statusBadge = d.in_control
+            ? `<span class="badge badge-amber">被控中</span>`
+            : (d.online ? `<span class="badge badge-green">● 在线</span>` : `<span class="badge badge-gray">离线</span>`);
+          const rel = d.relation === 'owned' ? '已绑定主机' : '常用主机';
+          return `
+            <div class="dev-card">
+              <div class="dev-head">
+                <div>
+                  <div class="dev-name">${escapeHtml(title)}</div>
+                  <div class="dev-id">${escapeHtml(formatPeerId(d.device_id))}</div>
+                </div>
+                ${statusBadge}
+              </div>
+              <div class="dev-meta">
+                <span>${escapeHtml(rel)}</span>
+                ${d.group_name ? `<span>分组：${escapeHtml(d.group_name)}</span>` : ''}
+                ${d.os ? `<span>${escapeHtml(d.os)}</span>` : ''}
+                ${d.has_password ? `<span style="color:var(--green);">✓ 已存免密凭证</span>` : ''}
+              </div>
+              <div class="dev-foot">
+                <button class="btn btn-ghost btn-sm" style="flex:1;" onclick="copyText('${escapeHtml(d.device_id)}', '已复制设备 ID')">复制 ID</button>
+                <button class="btn btn-ghost btn-sm" onclick='openDeviceModal(${JSON.stringify({ id: d.device_id, alias: d.alias || "", group: d.group_name || "" })})'>编辑</button>
+                <button class="btn btn-danger-soft btn-sm" onclick="deleteDevice('${escapeHtml(d.device_id)}')">移除</button>
+              </div>
+            </div>`;
+        }).join('');
+      } catch (err) {
+        showToast('加载设备失败：' + err.message);
+      }
+    }
+
+    function openDeviceModal(existing = null) {
+      setAlert('device-alert', '');
+      editingDeviceId = existing ? existing.id : null;
+      document.getElementById('device-modal-title').textContent = existing ? '编辑设备信息' : '添加常用主机';
+      const idInput = document.getElementById('dev-id');
+      idInput.value = existing ? existing.id : '';
+      idInput.disabled = !!existing;
+      document.getElementById('dev-alias').value = existing ? existing.alias : '';
+      document.getElementById('dev-group').value = existing ? existing.group : '';
+      document.getElementById('dev-pass').value = '';
+      document.getElementById('device-modal').classList.add('open');
+    }
+
+    async function submitDevice(e) {
+      e.preventDefault();
+      setAlert('device-alert', '');
+      const deviceId = document.getElementById('dev-id').value.replace(/\s+/g, '');
+      const alias = document.getElementById('dev-alias').value.trim();
+      const group_name = document.getElementById('dev-group').value.trim();
+      const access_password = document.getElementById('dev-pass').value;
+      try {
+        if (editingDeviceId) {
+          const body = { alias, group_name };
+          if (access_password) body.access_password = access_password;
+          await apiFetch('/devices/' + encodeURIComponent(editingDeviceId), {
+            method: 'PATCH',
+            body: JSON.stringify(body)
+          });
+          showToast('设备信息已更新');
+        } else {
+          await apiFetch('/devices', {
+            method: 'POST',
+            body: JSON.stringify({ device_id: deviceId, alias, group_name, access_password })
+          });
+          showToast('已添加到常用设备');
+        }
+        closeModal('device-modal');
+        loadUserDevices();
+      } catch (err) {
+        setAlert('device-alert', err.message);
+      }
+    }
+
+    async function deleteDevice(deviceId) {
+      if (!confirm('确认从当前账号移除设备 ' + formatPeerId(deviceId) + '？')) return;
+      try {
+        await apiFetch('/devices/' + encodeURIComponent(deviceId), { method: 'DELETE' });
+        showToast('已移除设备');
+        loadUserDevices();
+      } catch (err) {
+        showToast('移除失败：' + err.message);
+      }
+    }
+
+    function openPwdModal() {
+      setAlert('pwd-alert', '');
+      document.getElementById('pwd-old').value = '';
+      document.getElementById('pwd-new').value = '';
+      document.getElementById('pwd-new2').value = '';
+      document.getElementById('pwd-modal').classList.add('open');
+    }
+
+    async function submitChangePassword(e) {
+      e.preventDefault();
+      setAlert('pwd-alert', '');
+      const old_password = document.getElementById('pwd-old').value;
+      const new_password = document.getElementById('pwd-new').value;
+      const new_password2 = document.getElementById('pwd-new2').value;
+      if (new_password !== new_password2) {
+        setAlert('pwd-alert', '两次输入的新密码不一致');
+        return;
+      }
+      try {
+        await apiFetch('/auth/change-password', {
+          method: 'POST',
+          body: JSON.stringify({ old_password, new_password })
+        });
+        clearTokens();
+        setAuthedUser(null);
+        closeModal('pwd-modal');
+        showToast('密码已修改，请使用新密码重新登录');
+        openAuthModal('login');
+      } catch (err) {
+        setAlert('pwd-alert', err.message);
+      }
+    }
+
+    async function initSession() {
+      if (!getAccessToken() && !getRefreshToken()) return;
+      try {
+        const data = await apiFetch('/auth/me');
+        if (data && data.user) {
+          setAuthedUser(data.user);
+          loadUserDevices();
+        }
+      } catch {
+        clearTokens();
+        setAuthedUser(null);
+      }
+    }
+
+    // Boot
+    detectEnvironment();
+    loadReleases(false);
+    initSession();
+  </script>
+</body>
+</html>

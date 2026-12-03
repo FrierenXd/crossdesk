@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -256,5 +258,77 @@ func TestAuthInviteAndDeviceWorkflow(t *testing.T) {
 	rec = doJSON(t, h, "DELETE", "/api/v1/devices/987654321", aliceLogin.AccessToken, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("delete device failed: %d", rec.Code)
+	}
+}
+
+func TestPortalAndLatestRelease(t *testing.T) {
+	manifestSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"latest_version": "1.7.8-99-20261203",
+			"version": "1.7.8-99-20261203",
+			"releaseDate": "2026-12-03",
+			"releaseNotes": "Test release notes",
+			"downloads": {
+				"windows-x64": {
+					"url": "https://example.com/crossdesk.exe",
+					"filename": "crossdesk-win-x64.exe",
+					"version": "1.7.8-99-20261203",
+					"releaseDate": "2026-12-03",
+					"size": 20363085,
+					"sha256": "abcdef123456"
+				}
+			}
+		}`))
+	}))
+	defer manifestSrv.Close()
+
+	tmp := t.TempDir()
+	st, err := store.Open(filepath.Join(tmp, "test.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	cm := crypto.NewManager("test-secret-key-at-least-32-chars-long")
+	cfg := &config.Config{
+		AccessTokenTTL:     time.Hour,
+		RefreshTokenTTL:    24 * time.Hour,
+		TrustProxy:         true,
+		ReleaseManifestURL: manifestSrv.URL,
+		ReleasePageURL:     "https://github.com/FrierenXd/crossdesk/releases/latest",
+		WebClientURL:       "https://uu.chengyifei.top:8443",
+	}
+	srv := api.NewServer(cfg, st, cm)
+	h := srv.Handler()
+
+	req := httptest.NewRequest("GET", "/", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "全平台最新版本下载") {
+		t.Fatalf("expected portal HTML on /, got %d", rec.Code)
+	}
+
+	req = httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("X-Forwarded-Prefix", "/account")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/admin" {
+		t.Fatalf("expected redirect to admin for /account prefix, got %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+
+	rec = doJSON(t, h, "GET", "/api/v1/releases/latest", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("releases/latest failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var rel api.ReleaseSummary
+	if err := json.Unmarshal(rec.Body.Bytes(), &rel); err != nil {
+		t.Fatalf("decode release summary: %v", err)
+	}
+	if rel.LatestVersion != "1.7.8-99-20261203" {
+		t.Fatalf("unexpected latest_version: %q", rel.LatestVersion)
+	}
+	if rel.Downloads["windows-x64"].Filename != "crossdesk-win-x64.exe" {
+		t.Fatalf("unexpected windows download: %+v", rel.Downloads["windows-x64"])
 	}
 }

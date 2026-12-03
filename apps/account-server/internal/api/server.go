@@ -26,20 +26,22 @@ type contextKey string
 const userContextKey contextKey = "auth_user"
 
 type Server struct {
-	cfg     *config.Config
-	store   *store.Store
-	crypto  *crypto.Manager
-	mux     *http.ServeMux
-	limiter *rateLimiter
+	cfg      *config.Config
+	store    *store.Store
+	crypto   *crypto.Manager
+	mux      *http.ServeMux
+	limiter  *rateLimiter
+	releases *releaseCache
 }
 
 func NewServer(cfg *config.Config, st *store.Store, cm *crypto.Manager) *Server {
 	s := &Server{
-		cfg:     cfg,
-		store:   st,
-		crypto:  cm,
-		mux:     http.NewServeMux(),
-		limiter: newRateLimiter(30, time.Minute),
+		cfg:      cfg,
+		store:    st,
+		crypto:   cm,
+		mux:      http.NewServeMux(),
+		limiter:  newRateLimiter(30, time.Minute),
+		releases: newReleaseCache(),
 	}
 	s.registerRoutes()
 	return s
@@ -55,10 +57,13 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /", s.handleRootRedirect)
+	s.mux.HandleFunc("GET /portal", s.handlePortalUI)
+	s.mux.HandleFunc("GET /portal/", s.handlePortalUI)
 	s.mux.HandleFunc("GET /admin", s.handleAdminUI)
 	s.mux.HandleFunc("GET /admin/", s.handleAdminUI)
 
 	s.mux.HandleFunc("GET /api/v1/health", s.handleHealth)
+	s.mux.HandleFunc("GET /api/v1/releases/latest", s.handleLatestRelease)
 
 	// Auth endpoints (public registration is closed; register requires invite_code)
 	s.mux.HandleFunc("POST /api/v1/auth/login", s.rateLimit(s.handleLogin))
@@ -93,7 +98,11 @@ func (s *Server) handleRootRedirect(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "route not found")
 		return
 	}
-	http.Redirect(w, r, "admin", http.StatusFound)
+	if strings.TrimSpace(r.Header.Get("X-Forwarded-Prefix")) == "/account" {
+		http.Redirect(w, r, "admin", http.StatusFound)
+		return
+	}
+	s.handlePortalUI(w, r)
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {

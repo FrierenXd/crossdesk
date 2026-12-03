@@ -12,26 +12,32 @@ import (
 )
 
 type Config struct {
-	ListenAddr        string
-	DBPath            string
-	AppSecretKey      string
-	AccessTokenTTL    time.Duration
-	RefreshTokenTTL   time.Duration
-	BootstrapAdmin    string
-	BootstrapPassword string
-	TrustProxy        bool
+	ListenAddr         string
+	DBPath             string
+	AppSecretKey       string
+	AccessTokenTTL     time.Duration
+	RefreshTokenTTL    time.Duration
+	BootstrapAdmin     string
+	BootstrapPassword  string
+	TrustProxy         bool
+	ReleaseManifestURL string
+	ReleasePageURL     string
+	WebClientURL       string
 }
 
 func Load() (*Config, error) {
 	cfg := &Config{
-		ListenAddr:        envOrDefault("LISTEN_ADDR", ":8090"),
-		DBPath:            envOrDefault("DB_PATH", "/data/account.db"),
-		AppSecretKey:      strings.TrimSpace(os.Getenv("APP_SECRET_KEY")),
-		AccessTokenTTL:    time.Duration(envIntOrDefault("ACCESS_TOKEN_TTL_MIN", 120)) * time.Minute,
-		RefreshTokenTTL:   time.Duration(envIntOrDefault("REFRESH_TOKEN_TTL_DAYS", 30)) * 24 * time.Hour,
-		BootstrapAdmin:    strings.TrimSpace(envOrDefault("ADMIN_USERNAME", "admin")),
-		BootstrapPassword: strings.TrimSpace(os.Getenv("ADMIN_PASSWORD")),
-		TrustProxy:        envBoolOrDefault("TRUST_PROXY", true),
+		ListenAddr:         envOrDefault("LISTEN_ADDR", ":8090"),
+		DBPath:             envOrDefault("DB_PATH", "/data/account.db"),
+		AppSecretKey:       strings.TrimSpace(os.Getenv("APP_SECRET_KEY")),
+		AccessTokenTTL:     time.Duration(envIntOrDefault("ACCESS_TOKEN_TTL_MIN", 120)) * time.Minute,
+		RefreshTokenTTL:    time.Duration(envIntOrDefault("REFRESH_TOKEN_TTL_DAYS", 30)) * 24 * time.Hour,
+		BootstrapAdmin:     strings.TrimSpace(envOrDefault("ADMIN_USERNAME", "admin")),
+		BootstrapPassword:  strings.TrimSpace(os.Getenv("ADMIN_PASSWORD")),
+		TrustProxy:         envBoolOrDefault("TRUST_PROXY", true),
+		ReleaseManifestURL: envOrDefault("RELEASE_MANIFEST_URL", "https://github.com/FrierenXd/crossdesk/releases/latest/download/version.json"),
+		ReleasePageURL:     envOrDefault("RELEASE_PAGE_URL", "https://github.com/FrierenXd/crossdesk/releases/latest"),
+		WebClientURL:       envOrDefault("WEB_CLIENT_URL", "https://uu.chengyifei.top:8443"),
 	}
 
 	if cfg.AppSecretKey == "" {

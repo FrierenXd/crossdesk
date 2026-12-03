@@ -40,7 +40,8 @@ trap 'rm -rf "${BUILD_DIR}"' EXIT
 echo "[2/5] Preparing ${REMOTE_DIR} and Docker network on ${DEPLOY_HOST}..."
 run_ssh "mkdir -p ${REMOTE_DIR}/data && \
   (docker network inspect crossdesk_internal >/dev/null 2>&1 || docker network create crossdesk_internal) && \
-  (docker network inspect crossdesk_internal --format '{{range .Containers}}{{.Name}} {{end}}' | grep -qw crossdesk_web || docker network connect crossdesk_internal crossdesk_web)"
+  (docker network inspect crossdesk_internal --format '{{range .Containers}}{{.Name}} {{end}}' | grep -qw crossdesk_web || docker network connect crossdesk_internal crossdesk_web) && \
+  (docker ps --format '{{.Names}}' | grep -qw npm-app-1 && (docker network inspect crossdesk_internal --format '{{range .Containers}}{{.Name}} {{end}}' | grep -qw npm-app-1 || docker network connect crossdesk_internal npm-app-1) || true)"
 
 echo "[3/5] Uploading binary and deployment manifests..."
 run_scp "${BUILD_DIR}/crossdesk-account" \
@@ -96,12 +97,75 @@ PYEOF
   docker exec crossdesk_web nginx -t
   docker exec crossdesk_web nginx -s reload
 fi
+
+NPM_CUSTOM_HTTP="/data/npm/data/nginx/custom/http.conf"
+if docker ps --format '{{.Names}}' | grep -qw npm-app-1 && [[ -f /data/npm/letsencrypt/live/npm-13/fullchain.pem ]]; then
+  mkdir -p "$(dirname "${NPM_CUSTOM_HTTP}")"
+  cat >"${NPM_CUSTOM_HTTP}" <<'NGINXEOF'
+# CrossDesk Official Portal & Account API on uu.chengyifei.top (80/443)
+server {
+  listen 80;
+  listen [::]:80;
+  server_name uu.chengyifei.top;
+
+  include conf.d/include/letsencrypt-acme-challenge.conf;
+
+  location / {
+    return 301 https://$host$request_uri;
+  }
+}
+
+server {
+  listen 443 ssl;
+  listen [::]:443 ssl;
+  http2 on;
+  server_name uu.chengyifei.top;
+
+  include conf.d/include/letsencrypt-acme-challenge.conf;
+  include conf.d/include/ssl-cache.conf;
+  include conf.d/include/ssl-ciphers.conf;
+  ssl_certificate /etc/letsencrypt/live/npm-13/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/npm-13/privkey.pem;
+
+  add_header X-Content-Type-Options nosniff always;
+  add_header Referrer-Policy same-origin always;
+  add_header Strict-Transport-Security "max-age=15552000" always;
+
+  set $crossdesk_account_upstream "http://crossdesk_account:8090";
+
+  location ^~ /account/ {
+    rewrite ^/account/(.*)$ /$1 break;
+    proxy_pass $crossdesk_account_upstream;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Prefix /account;
+  }
+
+  location / {
+    proxy_pass $crossdesk_account_upstream;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+  }
+}
+NGINXEOF
+  docker exec npm-app-1 nginx -t
+  docker exec npm-app-1 nginx -s reload
+fi
 EOF
 
 echo "[5/5] Verifying live health endpoint..."
 sleep 2
 curl -fsS "https://${DEPLOY_DOMAIN}:8443/account/api/v1/health"
 echo ""
+curl -fsS "https://${DEPLOY_DOMAIN}/api/v1/health"
+echo ""
 echo "Deployment complete!"
+echo "  Official Site: https://${DEPLOY_DOMAIN}/"
 echo "  API Base:      https://${DEPLOY_DOMAIN}:8443/account/api/v1"
-echo "  Admin Console: https://${DEPLOY_DOMAIN}:8443/account/admin"
+echo "  Admin Console: https://${DEPLOY_DOMAIN}/admin"
