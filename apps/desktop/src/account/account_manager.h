@@ -72,17 +72,23 @@ class AccountManager {
   std::optional<ConnectCredential> TakePendingConnect();
 
  private:
-  void Enqueue(std::function<void()> task);
+  struct WorkerTask {
+    std::function<void()> fn;
+    bool show_busy = true;
+  };
+
+  void Enqueue(std::function<void()> task, bool show_busy = true);
+  bool HasBusyTaskLocked() const;
   void WorkerLoop();
   bool TryRefreshSession(std::unique_lock<std::mutex>& lock);
   void FetchDevicesOnWorker();
-  void SyncLocalBindOnWorker(bool force_bind);
+  bool SyncLocalBindOnWorker(bool force_bind, bool refresh_devices = true);
   void SetMessages(const std::string& status, const std::string& error);
   void BumpRevisionLocked();
 
   mutable std::mutex mutex_;
   std::condition_variable cv_;
-  std::deque<std::function<void()>> tasks_;
+  std::deque<WorkerTask> tasks_;
   std::thread worker_;
   bool running_ = false;
 
@@ -101,7 +107,9 @@ class AccountManager {
   std::string local_password_;
   std::string last_synced_device_id_;
   std::string last_synced_password_;
+  bool local_sync_queued_ = false;
   std::chrono::steady_clock::time_point last_heartbeat_at_{};
+  std::chrono::steady_clock::time_point local_sync_backoff_until_{};
 };
 
 }  // namespace crossdesk::account
