@@ -7,6 +7,9 @@
 #include "unattended_config.h"
 #include "shared_identity.h"
 #include "platform/windows/winrt_apartment.h"
+#if CROSSDESK_HAS_UPDATER
+#include "updater/update_platform.h"
+#endif
 
 namespace crossdesk {
 
@@ -105,6 +108,13 @@ int GuiApplication::RunUnattended(void* stop_event, void* heartbeat) {
       DispatchMessageW(&message);
     }
   }
+
+#if CROSSDESK_HAS_UPDATER
+  if (updater::MaintenanceActive(updater::ExecutablePath()) &&
+      NotifyControllersHostUpdating(true) > 0) {
+    Sleep(250);
+  }
+#endif
 
   // Quiesce network callbacks before destroying the controllers they use.
   remote_input_.Stop();

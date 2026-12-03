@@ -244,6 +244,27 @@ std::vector<std::string> GuiRuntime::ConnectedControllers() {
     if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected) ids.push_back(id);
   return ids;
 }
+size_t GuiRuntime::NotifyControllersHostUpdating(bool updating) {
+  const auto controllers = ConnectedControllers();
+  if (controllers.empty()) return 0;
+  RemoteAction action{};
+  action.type = ControlType::host_updating;
+  action.host_updating = updating;
+  const std::string message = action.to_json();
+  if (message.empty()) return 0;
+  size_t notified = 0;
+  for (const auto& id : controllers) {
+    if (SendControllerData(id, message.data(), message.size(),
+                           control_data_label_.c_str()) == 0) {
+      ++notified;
+    }
+  }
+  if (notified > 0) {
+    LOG_INFO("Notified {} connected controller(s) host_updating={}", notified,
+             updating);
+  }
+  return notified;
+}
 void GuiRuntime::BeginShutdown() {
   if (stopping_) return;
   stopping_ = true;
@@ -259,7 +280,8 @@ bool GuiRuntime::ShutdownDrained() {
   HandleSessionCleanup();
   const bool drained =
       (!lan_ || lan_->Quiescent()) && !connection_peer_cleanup_.valid() &&
-      session_cleanup_tasks_.empty() && controller_cleanup_tasks_.empty();
+      session_cleanup_tasks_.empty() && update_reconnect_cleanup_tasks_.empty() &&
+      controller_cleanup_tasks_.empty();
   if (drained) {
     FlushIncomingHistory();
     RestoreHostDisplayResolutions(true);

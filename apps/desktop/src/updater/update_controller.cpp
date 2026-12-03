@@ -104,7 +104,7 @@ void Controller::Start(const std::string& envelope) {
     state_ = State::Failed;
   }
 }
-bool Controller::Poll() {
+bool Controller::Poll(bool auto_commit) {
   try {
     if (state_ == State::Downloading && pending_.valid() &&
         pending_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
@@ -114,6 +114,10 @@ bool Controller::Poll() {
       deadline_ = std::chrono::steady_clock::now() + std::chrono::minutes(5);
       state_ = State::Preparing;
     }
+    if (state_ == State::ReadyToCommit) {
+      if (cancel_) throw std::runtime_error("Update cancelled");
+      return auto_commit ? Commit() : true;
+    }
     if (state_ != State::Preparing) return false;
     if (cancel_) throw std::runtime_error("Update cancelled");
     if (fs::exists(job_ / "result.json")) {
@@ -121,25 +125,40 @@ bool Controller::Poll() {
       throw std::runtime_error(result.value("error", std::string("Update preparation failed")));
     }
     if (fs::exists(job_ / "ready")) {
-      WriteText(cache_ / "last-update", PathUtf8(job_));
-      WriteText(job_ / "commit", "install\n");
-      state_ = State::Ready;
-      return true;
+      state_ = State::ReadyToCommit;
+      return auto_commit ? Commit() : true;
     }
     if (std::chrono::steady_clock::now() >= deadline_)
       throw std::runtime_error("Update helper did not become ready");
   } catch (const std::exception& exception) {
     const bool cancelled = cancel_.load();
-    if (state_ == State::Preparing) Cancel();
+    if (state_ == State::Preparing || state_ == State::ReadyToCommit) Cancel();
     error_ = exception.what();
     state_ = cancelled ? State::Idle : State::Failed;
     if (cancelled) error_.clear();
   }
   return false;
 }
+bool Controller::Commit() {
+  if (state_ != State::ReadyToCommit || job_.empty()) return false;
+  try {
+    if (cancel_) throw std::runtime_error("Update cancelled");
+    WriteText(cache_ / "last-update", PathUtf8(job_));
+    WriteText(job_ / "commit", "install\n");
+    state_ = State::Ready;
+    return true;
+  } catch (const std::exception& exception) {
+    const bool cancelled = cancel_.load();
+    Cancel();
+    error_ = exception.what();
+    state_ = cancelled ? State::Idle : State::Failed;
+    if (cancelled) error_.clear();
+    return false;
+  }
+}
 void Controller::Cancel() {
   cancel_ = true;
-  if (state_ == State::Preparing && !job_.empty()) {
+  if ((state_ == State::Preparing || state_ == State::ReadyToCommit) && !job_.empty()) {
     try { WriteText(job_ / "cancel", "cancel\n"); } catch (const std::exception&) {}
   }
 }

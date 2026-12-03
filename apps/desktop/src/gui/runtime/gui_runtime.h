@@ -80,6 +80,7 @@ class GuiRuntime : protected gui_detail::GuiState {
                          const char* label);
   std::shared_ptr<PeerEventHandler> ControllerEvents(const std::string& id);
   std::vector<std::string> ConnectedControllers();
+  size_t NotifyControllersHostUpdating(bool updating);
   std::unique_ptr<lan::SessionManager> lan_;
   std::string lan_error_, lan_expected_key_;
   bool lan_saved_password_ = false;
@@ -138,6 +139,8 @@ class GuiRuntime : protected gui_detail::GuiState {
   void ReloadRecentConnections();
   void HandleConnectionStatusChange();
   void HandlePendingRejoins();
+  void HandleUpdateReconnects();
+  void RetryUpdateReconnect(const std::string& remote_id);
   void CancelPendingConnection(const std::string& remote_id);
   void HandlePendingPresenceProbe();
   void HandlePresenceProbeTimeout();

@@ -443,6 +443,27 @@ void PeerEventHandler::OnReceiveDataBuffer(
     }
     return;
   }
+  if (remote_action.type == ControlType::host_updating) {
+    if (auto props = runtime->FindRemoteSession(remote_id)) {
+      std::lock_guard lock(props->remote_update_reconnect_mutex_);
+      if (remote_action.host_updating) {
+        props->remote_host_updating_ = true;
+        props->remote_host_updating_at_ = std::chrono::steady_clock::now();
+        LOG_INFO("Remote host reported software update in progress");
+      } else {
+        props->remote_host_updating_ = false;
+        props->remote_host_updating_at_ = {};
+        if (props->connection_status_.load() ==
+            MiniRtcConnectionStatus::MiniRtcConnectionConnected) {
+          props->update_reconnect_active_ = false;
+          props->update_reconnect_timed_out_ = false;
+          props->update_reconnect_auth_failed_ = false;
+        }
+        LOG_INFO("Remote host cleared software update state");
+      }
+    }
+    return;
+  }
 
   if (remote_action.type == ControlType::cursor_state) {
     std::shared_ptr<GuiRuntime::RemoteSession> props;

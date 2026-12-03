@@ -330,6 +330,9 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
     case ControlType::audio_capture:
       object["audio_capture"] = action.a;
       break;
+    case ControlType::host_updating:
+      object["host_updating"] = action.host_updating;
+      break;
     case ControlType::microphone_request:
     case ControlType::microphone_status:
       object["microphone"] = {{"request_id", action.microphone.request_id},
@@ -579,6 +582,9 @@ bool RemoteAction::FromJson(const std::string& json_string,
       }
       case ControlType::audio_capture:
         output.a = object.at("audio_capture").get<bool>();
+        break;
+      case ControlType::host_updating:
+        output.host_updating = object.at("host_updating").get<bool>();
         break;
       case ControlType::microphone_request:
       case ControlType::microphone_status: {

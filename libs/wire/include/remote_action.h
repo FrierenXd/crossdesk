@@ -40,6 +40,7 @@ enum ControlType {
   touch_frame = 17,
   microphone_request = 18,
   microphone_status = 19,
+  host_updating = 20,
 };
 
 enum class MicrophoneState { off, ready, busy, unavailable };
@@ -250,6 +251,7 @@ struct RemoteAction {
     PrivacyStatus ps;
     VideoSettings vs;
     VideoCodecStatus vcs;
+    bool host_updating;
   };
 
   // Optional order of pointer events across the motion and reliable streams.

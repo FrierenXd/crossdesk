@@ -13,19 +13,25 @@
 namespace crossdesk::updater {
 class Controller {
  public:
-  enum class State { Idle, Downloading, Preparing, Ready, Failed };
+  enum class State { Idle, Downloading, Preparing, ReadyToCommit, Ready, Failed };
   explicit Controller(fs::path cache);
   ~Controller();
   bool Available(const std::string& envelope) const;
   void Start(const std::string& envelope);
   // Returns true only after a live helper has acknowledged the prepared job.
-  bool Poll();
+  // When auto_commit is false, transitions to ReadyToCommit so the caller can
+  // notify remote controllers before calling Commit().
+  bool Poll(bool auto_commit = true);
+  bool Commit();
   void Cancel();
   void ConfirmStartup();
   State state() const { return state_; }
   int progress() const { return progress_.load(); }
   const std::string& error() const { return error_; }
-  bool busy() const { return state_ == State::Downloading || state_ == State::Preparing; }
+  bool busy() const {
+    return state_ == State::Downloading || state_ == State::Preparing ||
+           state_ == State::ReadyToCommit;
+  }
  private:
   fs::path cache_, job_;
   State state_ = State::Idle;

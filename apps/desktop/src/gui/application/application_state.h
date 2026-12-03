@@ -47,6 +47,9 @@ struct UpdateState {
   std::string release_name_;
   std::string release_notes_;
   std::string release_date_;
+  bool update_commit_pending_ = false;
+  std::chrono::steady_clock::time_point update_commit_at_{};
+  bool cleared_stale_update_notice_ = false;
 };
 
 struct UiState {

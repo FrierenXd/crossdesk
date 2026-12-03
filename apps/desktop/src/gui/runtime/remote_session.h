@@ -207,6 +207,20 @@ struct RemoteSession {
   HostPlatform recent_platform_ = HostPlatform::Unknown;
   bool remote_update_dismissed_ = false;
   bool remote_service_status_received_ = false;
+  // Remote host software update & automatic reconnect state.
+  std::mutex remote_update_reconnect_mutex_;
+  bool remote_host_updating_ = false;
+  std::chrono::steady_clock::time_point remote_host_updating_at_{};
+  bool update_reconnect_active_ = false;
+  bool update_reconnect_timed_out_ = false;
+  bool update_reconnect_auth_failed_ = false;
+  bool update_reconnect_peer_dirty_ = false;
+  bool update_reconnect_saw_offline_ = false;
+  std::chrono::steady_clock::time_point update_reconnect_started_at_{};
+  std::chrono::steady_clock::time_point update_reconnect_next_at_{};
+  std::chrono::steady_clock::time_point update_reconnect_last_join_at_{};
+  std::chrono::steady_clock::time_point update_reconnect_last_presence_at_{};
+  int update_reconnect_attempts_ = 0;
   std::mutex video_settings_mutex_;
   ConfirmedVideoFrameRate confirmed_frame_rate_;
   // Requested and confirmed settings for this remote session only.

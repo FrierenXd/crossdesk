@@ -305,5 +305,19 @@ int main() {
                    crossdesk::ResolveDisplayStreamId("invalid", 3, 1) ==
                        "Display2",
                "display stream fallback changed");
+
+  crossdesk::RemoteAction updating_action{};
+  updating_action.type = crossdesk::ControlType::host_updating;
+  updating_action.host_updating = true;
+  crossdesk::RemoteAction parsed_updating{};
+  ok &= Expect(parsed_updating.from_json(updating_action.to_json()) &&
+                   parsed_updating.type == crossdesk::ControlType::host_updating &&
+                   parsed_updating.host_updating,
+               "host_updating true round trip failed");
+  updating_action.host_updating = false;
+  ok &= Expect(parsed_updating.from_json(updating_action.to_json()) &&
+                   parsed_updating.type == crossdesk::ControlType::host_updating &&
+                   !parsed_updating.host_updating,
+               "host_updating false round trip failed");
   return ok ? 0 : 1;
 }

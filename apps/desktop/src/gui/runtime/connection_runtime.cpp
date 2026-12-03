@@ -87,6 +87,18 @@ void GuiRuntime::HandleConnectionStatusChange() {
   extra_presence_ids.insert(extra_presence_ids.end(),
                             account_presence_ids_.begin(),
                             account_presence_ids_.end());
+  {
+    std::shared_lock lock(remote_sessions_mutex_);
+    for (const auto& [id, props] : remote_sessions_) {
+      if (!props || props->closing_ || props->lan_session_) continue;
+      std::lock_guard ulock(props->remote_update_reconnect_mutex_);
+      if (props->update_reconnect_active_ &&
+          !props->update_reconnect_timed_out_ &&
+          !props->update_reconnect_auth_failed_) {
+        extra_presence_ids.push_back(id);
+      }
+    }
+  }
   const auto message =
       BuildDevicePresenceRequest(client_id_, recent_connection_ids_, true, {},
                                  extra_presence_ids).dump();
@@ -120,7 +132,16 @@ void GuiRuntime::HandlePendingRejoins() {
 
 void GuiRuntime::CancelPendingConnection(const std::string& remote_id) {
   pending_reconnects_.erase(remote_id);
-  if (auto props = FindRemoteSession(remote_id)) props->rejoin_ = false;
+  if (auto props = FindRemoteSession(remote_id)) {
+    props->rejoin_ = false;
+    std::lock_guard lock(props->remote_update_reconnect_mutex_);
+    props->remote_host_updating_ = false;
+    props->remote_host_updating_at_ = {};
+    props->update_reconnect_active_ = false;
+    props->update_reconnect_timed_out_ = false;
+    props->update_reconnect_auth_failed_ = false;
+    props->update_reconnect_peer_dirty_ = false;
+  }
   std::lock_guard lock(pending_presence_probe_mutex_);
   if (pending_presence_remote_id_ != remote_id) return;
   pending_presence_probe_ = false;
@@ -572,6 +593,11 @@ void GuiRuntime::HandleSessionCleanup() {
     if (completed(it->second)) it = controller_cleanup_tasks_.erase(it);
     else ++it;
   }
+  for (auto it = update_reconnect_cleanup_tasks_.begin();
+       it != update_reconnect_cleanup_tasks_.end();) {
+    if (completed(it->second)) it = update_reconnect_cleanup_tasks_.erase(it);
+    else ++it;
+  }
   std::vector<std::pair<std::string, PendingReconnect>> reconnects;
   for (auto it = session_cleanup_tasks_.begin();
        it != session_cleanup_tasks_.end();) {
@@ -614,6 +640,8 @@ void GuiRuntime::WaitForSessionCleanup() {
   drain(connection_peer_cleanup_);
   for (auto& [id, task] : controller_cleanup_tasks_) drain(task);
   controller_cleanup_tasks_.clear();
+  for (auto& [id, task] : update_reconnect_cleanup_tasks_) drain(task);
+  update_reconnect_cleanup_tasks_.clear();
   for (auto& [id, task] : session_cleanup_tasks_) {
     try {
       task.get();
@@ -861,5 +889,243 @@ int GuiRuntime::ConnectTo(const std::string& remote_id, const char* password,
   }
 
   return 0;
+}
+
+void GuiRuntime::RetryUpdateReconnect(const std::string& remote_id) {
+  const auto props = FindRemoteSession(remote_id);
+  if (!props || props->closing_ || props->lan_session_) return;
+  const auto now = std::chrono::steady_clock::now();
+  {
+    std::lock_guard lock(props->remote_update_reconnect_mutex_);
+    if (!props->update_reconnect_active_) return;
+    props->update_reconnect_timed_out_ = false;
+    props->update_reconnect_auth_failed_ = false;
+    props->update_reconnect_started_at_ = now;
+    props->update_reconnect_next_at_ = now;
+    props->update_reconnect_last_join_at_ = {};
+    props->update_reconnect_peer_dirty_ = true;
+  }
+  need_to_send_recent_connections_ = true;
+}
+
+void GuiRuntime::HandleUpdateReconnects() {
+  if (stopping_) return;
+  const auto now = std::chrono::steady_clock::now();
+  std::vector<std::shared_ptr<RemoteSession>> sessions;
+  {
+    std::shared_lock lock(remote_sessions_mutex_);
+    sessions.reserve(remote_sessions_.size());
+    for (const auto& [_, props] : remote_sessions_) {
+      if (props && !props->closing_ && !props->lan_session_) {
+        sessions.push_back(props);
+      }
+    }
+  }
+
+  constexpr auto kUpdateReconnectTimeout = std::chrono::minutes(5);
+  constexpr auto kUpdateNoticeConnectedTtl = std::chrono::minutes(5);
+  constexpr auto kUpdateRetryInterval = std::chrono::seconds(4);
+  constexpr auto kUpdatePresenceRefreshInterval = std::chrono::seconds(5);
+  constexpr auto kUpdateOfflineFallbackProbeInterval = std::chrono::seconds(12);
+  constexpr auto kUpdateHandshakeWait = std::chrono::seconds(15);
+
+  for (const auto& props : sessions) {
+    const std::string remote_id = props->remote_id_;
+    const auto status = props->connection_status_.load();
+
+    bool active = false;
+    bool timed_out = false;
+    bool auth_failed = false;
+    bool peer_dirty = false;
+    std::chrono::steady_clock::time_point started_at{};
+    std::chrono::steady_clock::time_point next_at{};
+    std::chrono::steady_clock::time_point last_join_at{};
+    std::chrono::steady_clock::time_point last_presence_at{};
+    {
+      std::lock_guard lock(props->remote_update_reconnect_mutex_);
+      if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected) {
+        if (props->remote_host_updating_ &&
+            props->remote_host_updating_at_ !=
+                std::chrono::steady_clock::time_point{} &&
+            now - props->remote_host_updating_at_ >= kUpdateNoticeConnectedTtl) {
+          props->remote_host_updating_ = false;
+          props->remote_host_updating_at_ = {};
+        }
+        continue;
+      }
+      if (!props->update_reconnect_active_) continue;
+      active = props->update_reconnect_active_;
+      timed_out = props->update_reconnect_timed_out_;
+      auth_failed = props->update_reconnect_auth_failed_;
+      peer_dirty = props->update_reconnect_peer_dirty_;
+      started_at = props->update_reconnect_started_at_;
+      next_at = props->update_reconnect_next_at_;
+      last_join_at = props->update_reconnect_last_join_at_;
+      last_presence_at = props->update_reconnect_last_presence_at_;
+    }
+    if (!active || timed_out || auth_failed) continue;
+
+    if (started_at != std::chrono::steady_clock::time_point{} &&
+        now - started_at >= kUpdateReconnectTimeout) {
+      std::lock_guard lock(props->remote_update_reconnect_mutex_);
+      props->update_reconnect_timed_out_ = true;
+      LOG_WARN("Auto-reconnect after remote host update timed out");
+      continue;
+    }
+
+    const auto auth = props->connection_auth_.Get(now);
+    if (auth.incorrect_password || auth.password_required) {
+      std::lock_guard lock(props->remote_update_reconnect_mutex_);
+      props->update_reconnect_auth_failed_ = true;
+      LOG_WARN("Auto-reconnect after remote host update requires authentication");
+      continue;
+    }
+    if (auth.retry_after > 0) {
+      const auto retry_time = now + std::chrono::seconds(auth.retry_after);
+      std::lock_guard lock(props->remote_update_reconnect_mutex_);
+      if (props->update_reconnect_next_at_ < retry_time)
+        props->update_reconnect_next_at_ = retry_time;
+      continue;
+    }
+
+    if (update_reconnect_cleanup_tasks_.count(remote_id) > 0) {
+      continue;
+    }
+
+    // Recycle the disconnected peer in-place while keeping the session and
+    // stream window alive.
+    if (peer_dirty) {
+      MiniRtcPeerPtr* old_peer = nullptr;
+      std::shared_ptr<PeerEventHandler> old_events;
+      {
+        std::unique_lock lock(remote_sessions_mutex_);
+        old_peer = std::exchange(props->peer_, nullptr);
+        old_events = std::exchange(props->peer_events_, nullptr);
+      }
+      if (old_events) {
+        old_events->StopAccepting();
+        transfers_.Cancel(old_events.get());
+      }
+      {
+        std::lock_guard lock(props->remote_update_reconnect_mutex_);
+        props->update_reconnect_peer_dirty_ = false;
+      }
+      if (old_peer || old_events) {
+        update_reconnect_cleanup_tasks_[remote_id] =
+            session_cleanup_queue_.PostTask(
+                [remote_id, old_peer, old_events]() mutable {
+                  if (old_events) old_events->Deactivate();
+                  if (old_peer) {
+                    MiniRtcLeaveConnection(old_peer, remote_id.c_str());
+                    MiniRtcDestroyPeer(&old_peer);
+                  }
+                });
+        continue;
+      }
+    }
+
+    if (props->peer_ == nullptr) {
+      if (!peer_) continue;
+      props->signal_connected_ = false;
+      props->signal_status_ = MiniRtcSignalStatus::MiniRtcSignalConnecting;
+      memcpy(&props->params_, &params_, sizeof(MiniRtcParams));
+      props->params_.user_id = props->local_id_.c_str();
+      props->params_.on_receive_video_frame =
+          PeerEventHandler::OnReceiveVideoBuffer;
+      auto new_events = std::make_shared<PeerEventHandler>(*this);
+      props->params_.user_data = new_events.get();
+      MiniRtcPeerPtr* new_peer = MiniRtcCreatePeerWithVideoCodec(
+          &props->params_, dll_log_path_.c_str(), preferred_video_codec_);
+      if (!new_peer) {
+        std::lock_guard lock(props->remote_update_reconnect_mutex_);
+        props->update_reconnect_next_at_ = now + kUpdateRetryInterval;
+        LOG_WARN("Failed to recreate peer for update auto-reconnect");
+        continue;
+      }
+      MiniRtcAddAudioStream(new_peer, props->audio_label_.c_str());
+      MiniRtcAddAudioStream(new_peer, kMicrophoneStream);
+      MiniRtcAddDataStream(new_peer, props->data_label_.c_str(), false);
+      MiniRtcAddDataStream(new_peer, props->mouse_label_.c_str(), true);
+      MiniRtcAddDataStream(new_peer, props->keyboard_label_.c_str(), true);
+      MiniRtcAddDataStream(new_peer, props->control_data_label_.c_str(), true);
+      MiniRtcAddDataStream(new_peer, props->file_label_.c_str(), true);
+      MiniRtcAddDataStream(new_peer, props->file_feedback_label_.c_str(), true);
+      MiniRtcAddDataStream(new_peer, props->clipboard_label_.c_str(), true);
+      MiniRtcAddDataStream(new_peer, kClipboardFilesStream, true);
+      {
+        std::unique_lock lock(remote_sessions_mutex_);
+        props->peer_events_ = std::move(new_events);
+        props->peer_ = new_peer;
+      }
+      props->connection_status_.store(
+          MiniRtcConnectionStatus::MiniRtcConnectionConnecting);
+      MiniRtcInit(new_peer);
+    }
+
+    if (now < next_at) continue;
+
+    // Do not interrupt an ICE handshake already delivered to the upgraded host.
+    const bool handshake_in_progress =
+        auth.validating && !auth.unresponsive &&
+        auth.error == MiniRtcJoinFailureKind::Unknown &&
+        (auth.received ||
+         status == MiniRtcConnectionStatus::MiniRtcConnectionGathering) &&
+        last_join_at != std::chrono::steady_clock::time_point{} &&
+        now - last_join_at < kUpdateHandshakeWait;
+    if (handshake_in_progress) continue;
+
+    // If presence confirms the host is still offline, avoid spamming Join
+    // requests; refresh presence periodically and fall back to periodic probes.
+    const auto cached_online = device_presence_cache_.GetOnline(remote_id, now);
+    if (cached_online.has_value() && !*cached_online) {
+      bool should_probe_anyway = false;
+      {
+        std::lock_guard lock(props->remote_update_reconnect_mutex_);
+        props->update_reconnect_saw_offline_ = true;
+        if (last_presence_at == std::chrono::steady_clock::time_point{} ||
+            now - last_presence_at >= kUpdatePresenceRefreshInterval) {
+          props->update_reconnect_last_presence_at_ = now;
+          need_to_send_recent_connections_ = true;
+        }
+        should_probe_anyway =
+            last_join_at != std::chrono::steady_clock::time_point{} &&
+            now - last_join_at >= kUpdateOfflineFallbackProbeInterval;
+        if (!should_probe_anyway) {
+          props->update_reconnect_next_at_ = now + std::chrono::seconds(1);
+        }
+      }
+      if (!should_probe_anyway) continue;
+    }
+
+    if (!props->connection_auth_.Begin(props->remote_password_, now)) {
+      std::lock_guard lock(props->remote_update_reconnect_mutex_);
+      if (props->remote_password_[0] == '\0') {
+        props->update_reconnect_auth_failed_ = true;
+      } else {
+        props->update_reconnect_next_at_ = now + std::chrono::seconds(1);
+      }
+      continue;
+    }
+
+    props->connection_status_.store(
+        MiniRtcConnectionStatus::MiniRtcConnectionConnecting);
+    const std::string remote_id_with_pwd =
+        remote_id + "@" + props->remote_password_;
+    const int ret =
+        MiniRtcJoinConnection(props->peer_, remote_id_with_pwd.c_str());
+    {
+      std::lock_guard lock(props->remote_update_reconnect_mutex_);
+      if (ret == 0) {
+        props->update_reconnect_attempts_++;
+        props->update_reconnect_last_join_at_ = now;
+        props->update_reconnect_next_at_ = now + kUpdateRetryInterval;
+        LOG_INFO("Attempting update auto-reconnect (attempt {})",
+                 props->update_reconnect_attempts_);
+      } else {
+        // Peer signaling WebSocket is still initializing; retry shortly.
+        props->update_reconnect_next_at_ = now + std::chrono::seconds(1);
+      }
+    }
+  }
 }
 }  // namespace crossdesk

@@ -201,6 +201,7 @@ struct ConnectionState {
   std::shared_mutex remote_sessions_mutex_;
   TaskQueueLockFree session_cleanup_queue_;
   std::unordered_map<std::string, std::future<void>> session_cleanup_tasks_;
+  std::unordered_map<std::string, std::future<void>> update_reconnect_cleanup_tasks_;
   std::future<void> connection_peer_cleanup_;
   std::unordered_map<std::string, std::future<void>> controller_cleanup_tasks_;
   struct PendingReconnect {

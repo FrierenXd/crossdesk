@@ -2658,6 +2658,9 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
     std::lock_guard lock(view.session->remote_version_mutex_);
     view.session->remote_update_dismissed_ = true;
   });
+  stream->on_retry_remote_update_reconnect([this, &view] {
+    RetryUpdateReconnect(view.session->remote_id_);
+  });
   const auto close_window = [this, &view] {
     const auto& props = view.session;
     if (props->wall_managed_) {
@@ -2942,6 +2945,7 @@ void GuiApplication::UpdateTickInterval() {
       !ui_->streams.empty() || !ui_->file_browsers.empty() ||
       !ui_->batch_operations.empty() || show_connection_status_window_ ||
       !session_cleanup_tasks_.empty() || !controller_cleanup_tasks_.empty() ||
+      !update_reconnect_cleanup_tasks_.empty() || update_commit_pending_ ||
       connection_peer_cleanup_.valid() || HasActiveSession();
   // Tray actions, instance activation and incoming LAN requests are polled here.
   const auto interval = active ? 16ms : 100ms;
@@ -3208,6 +3212,7 @@ void GuiApplication::Tick() {
     last_rejoin_check_time_ = now;
     HandlePendingRejoins();
   }
+  HandleUpdateReconnects();
 
   const bool was_reloading_recent_connections = reload_recent_connections_;
   HandleRecentConnections();
@@ -3290,8 +3295,35 @@ void GuiApplication::PollUpdateCheck() {
       updater_->ConfirmStartup();
       startup_confirmed = true;
     }
-    if (updater_->Poll()) {
-      exit_ = true;
+    if (!cleared_stale_update_notice_ &&
+        updater_->state() == updater::Controller::State::Failed &&
+        !ConnectedControllers().empty()) {
+      NotifyControllersHostUpdating(false);
+      cleared_stale_update_notice_ = true;
+    }
+    if (update_commit_pending_) {
+      if (std::chrono::steady_clock::now() >= update_commit_at_) {
+        update_commit_pending_ = false;
+        if (updater_->Commit()) {
+          exit_ = true;
+          return;
+        }
+        NotifyControllersHostUpdating(false);
+      } else {
+        return;
+      }
+    }
+    if (updater_->Poll(false)) {
+      if (NotifyControllersHostUpdating(true) == 0) {
+        if (updater_->Commit()) {
+          exit_ = true;
+          return;
+        }
+      } else {
+        update_commit_pending_ = true;
+        update_commit_at_ =
+            std::chrono::steady_clock::now() + std::chrono::milliseconds(300);
+      }
       return;
     }
     const auto& latest = update_checker_->latest();
@@ -4533,6 +4565,70 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   const bool waiting_for_frame =
       status == MiniRtcConnectionStatus::MiniRtcConnectionConnected &&
       !stream->get_has_frame();
+  bool remote_host_updating = false;
+  bool update_reconnecting = false;
+  bool update_timed_out = false;
+  bool update_auth_failed = false;
+  std::chrono::steady_clock::time_point update_started_at{};
+  int update_attempts = 0;
+  {
+    std::lock_guard lock(props->remote_update_reconnect_mutex_);
+    remote_host_updating = props->remote_host_updating_;
+    update_reconnecting = props->update_reconnect_active_;
+    update_timed_out = props->update_reconnect_timed_out_;
+    update_auth_failed = props->update_reconnect_auth_failed_;
+    update_started_at = props->update_reconnect_started_at_;
+    update_attempts = props->update_reconnect_attempts_;
+  }
+  const int lang = localization::detail::ClampLanguageIndex(localization_language_index_);
+  stream->set_remote_updating_notice(UiText(
+      status == MiniRtcConnectionStatus::MiniRtcConnectionConnected &&
+              remote_host_updating
+          ? localization::remote_updating_notice[lang]
+          : std::string{}));
+  const bool show_update_overlay =
+      update_reconnecting &&
+      status != MiniRtcConnectionStatus::MiniRtcConnectionConnected;
+  stream->set_remote_updating_reconnecting(show_update_overlay);
+  stream->set_remote_updating_auth_failed(show_update_overlay && update_auth_failed);
+  if (show_update_overlay) {
+    if (update_auth_failed) {
+      stream->set_remote_updating_title(
+          UiText(localization::remote_updating_auth_title[lang]));
+      stream->set_remote_updating_message(
+          UiText(localization::remote_updating_auth_message[lang]));
+    } else if (update_timed_out) {
+      stream->set_remote_updating_title(
+          UiText(localization::remote_updating_timeout_title[lang]));
+      stream->set_remote_updating_message(
+          UiText(localization::remote_updating_timeout_message[lang]));
+    } else {
+      const int elapsed_sec =
+          update_started_at != std::chrono::steady_clock::time_point{}
+              ? static_cast<int>(std::max<int64_t>(
+                    0, std::chrono::duration_cast<std::chrono::seconds>(
+                           std::chrono::steady_clock::now() - update_started_at)
+                           .count()))
+              : 0;
+      char detail[256];
+      if (update_attempts > 0) {
+        std::snprintf(detail, sizeof(detail),
+                      localization::remote_updating_reconnecting_seconds[lang].c_str(),
+                      elapsed_sec, update_attempts);
+      } else {
+        std::snprintf(detail, sizeof(detail),
+                      localization::remote_updating_waiting_seconds[lang].c_str(),
+                      elapsed_sec);
+      }
+      stream->set_remote_updating_title(
+          UiText(localization::remote_updating_title[lang]));
+      stream->set_remote_updating_message(UiText(
+          localization::remote_updating_message[lang] + "\n" + detail));
+    }
+  } else {
+    stream->set_remote_updating_title("");
+    stream->set_remote_updating_message("");
+  }
   // Once the peer is connected, the frame-waiting hint replaces the
   // connection status. Keeping these states mutually exclusive also avoids a
   // transient overlap when both properties are synchronized in one tick.
@@ -7928,6 +8024,12 @@ void GuiApplication::SyncGallery() {
     // A queued retry takes precedence over errors from the previous session.
     if (queued)
       tile.status = UiText(tr("队列中"));
+    else if (props && !tile.connected && [&] {
+               std::lock_guard lock(props->remote_update_reconnect_mutex_);
+               return props->update_reconnect_active_;
+             }())
+      tile.status = UiText(localization::remote_updating_short[
+          localization::detail::ClampLanguageIndex(localization_language_index_)]);
     else if (props && props->connection_auth_.Get().password_required)
       tile.status = UiText(tr("需要密码"));
     else if (props && !tile.connected)

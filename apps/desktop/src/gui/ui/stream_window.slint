@@ -29,6 +29,8 @@ export global StreamStrings {
     in-out property <string> remote-update-title: "Remote update recommended";
     in-out property <string> remote-update: "Update the remote device to the latest version for improved features and performance.";
     in-out property <string> remote-update-dismiss: "Got it";
+    in-out property <string> remote-updating-retry: "Reconnect now";
+    in-out property <string> remote-updating-disconnect: "Disconnect";
     in-out property <string> settings: "Settings";
     in-out property <string> mouse-sensitivity: "Pointer sensitivity";
     in-out property <string> wheel-sensitivity: "Scroll sensitivity";
@@ -407,10 +409,16 @@ export component StreamWindow inherits Window {
     in property <bool> remote-update-visible: false;
     in property <bool> privacy-unlock-visible: false;
     in property <bool> privacy-can-lock: false;
-    out property <bool> modal-visible: root.remote-update-visible || root.privacy-unlock-visible;
+    in property <string> remote-updating-notice: "";
+    in property <bool> remote-updating-reconnecting: false;
+    in property <bool> remote-updating-auth-failed: false;
+    in property <string> remote-updating-title: "";
+    in property <string> remote-updating-message: "";
+    out property <bool> modal-visible: root.remote-update-visible || root.privacy-unlock-visible || root.remote-updating-reconnecting;
     callback dismiss-privacy-unlock;
     callback lock-privacy;
     callback dismiss-remote-update;
+    callback retry-remote-update-reconnect;
     in property <[string]> displays;
     in-out property <int> selected-display: 0;
     in property <bool> mouse-control-enabled: true;
@@ -1206,7 +1214,7 @@ export component StreamWindow inherits Window {
                 // A connection state and the frame-waiting state may change in
                 // the same UI tick. Render them through one text item so two
                 // independent labels can never occupy the center together.
-                visible: !root.has-frame && (root.receiving-text != "" || root.status-text != "");
+                visible: !root.has-frame && !root.remote-updating-reconnecting && (root.receiving-text != "" || root.status-text != "");
                 text: root.receiving-text != "" ? root.receiving-text : root.status-text;
                 color: root.receiving-text != "" ? #ffffffea : white;
                 font-size: root.receiving-text != "" ? 14px : ImGuiFontStyle.prominent;
@@ -1240,7 +1248,9 @@ export component StreamWindow inherits Window {
                     if root.modal-visible {
                         // Dismiss on release so the same key cannot reach the peer.
                         if event.text == Key.Escape || event.text == Key.Return {
-                            if root.privacy-unlock-visible { root.dismiss-privacy-unlock(); } else { root.dismiss-remote-update(); }
+                            if root.remote-updating-reconnecting {
+                                // Keep the update-reconnect overlay visible until reconnected or closed.
+                            } else if root.privacy-unlock-visible { root.dismiss-privacy-unlock(); } else { root.dismiss-remote-update(); }
                         }
                     } else if !root.control-menu-open {
                         root.key-input(event.text, false, event.modifiers.control, event.modifiers.alt, event.modifiers.shift, event.modifiers.meta);
@@ -2101,7 +2111,66 @@ export component StreamWindow inherits Window {
                     font-size: 12px; wrap: word-wrap;
                 }
             }
-            if root.privacy-unlock-visible: DialogSurface {
+            if root.remote-updating-notice != "" && !root.modal-visible: FlatSurface {
+                x: (parent.width - self.width) / 2;
+                y: 12px;
+                width: min(560px, parent.width - 32px);
+                height: remote-updating-notice-text.preferred-height + 20px;
+                background: #e8f2ff;
+                outline-color: #9dc4f5;
+                border-radius: UiRadius.surface;
+                z: 12;
+                remote-updating-notice-text := Text {
+                    x: 14px; y: 10px; width: parent.width - 28px;
+                    text: root.remote-updating-notice; color: #164b8a;
+                    font-size: 13px; font-weight: 500; wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+            }
+            if root.remote-updating-reconnecting: DialogSurface {
+                x: (parent.width - self.width) / 2;
+                y: max(16px, (parent.height - self.height) / 2);
+                width: min(460px, parent.width - 32px);
+                height: updating-message.y + updating-message.height + 84px;
+                outline-color: UiSurface.edge;
+                border-radius: UiRadius.surface;
+                z: 15;
+                TouchArea {
+                    mouse-cursor: default;
+                    scroll-event(event) => { accept }
+                }
+                updating-title := Text {
+                    x: 24px; y: 24px; width: parent.width - 48px;
+                    height: max(28px, self.preferred-height);
+                    text: root.remote-updating-title;
+                    color: #1b2433; font-size: 20px; font-weight: 600; wrap: word-wrap;
+                }
+                updating-message := Text {
+                    x: 24px; y: updating-title.y + updating-title.height + 10px;
+                    width: parent.width - 48px;
+                    height: max(22px, self.preferred-height);
+                    text: root.remote-updating-message;
+                    color: #667085; font-size: 14px; wrap: word-wrap;
+                }
+                SecondaryButton {
+                    x: root.remote-updating-auth-failed ? parent.width - 128px : parent.width - 244px;
+                    y: parent.height - 60px;
+                    width: 104px; height: 36px;
+                    border-radius: UiRadius.control;
+                    text: StreamStrings.remote-updating-disconnect;
+                    text-size: 14px;
+                    clicked => { root.close-stream-window(); }
+                }
+                if !root.remote-updating-auth-failed: PrimaryButton {
+                    x: parent.width - 128px; y: parent.height - 60px;
+                    width: 104px; height: 36px;
+                    border-radius: UiRadius.control;
+                    text: StreamStrings.remote-updating-retry;
+                    text-size: 14px;
+                    clicked => { root.retry-remote-update-reconnect(); }
+                }
+            }
+            if root.privacy-unlock-visible && !root.remote-updating-reconnecting: DialogSurface {
                 x: (parent.width - self.width) / 2;
                 y: max(16px, (parent.height - self.height) / 2);
                 width: min(460px, parent.width - 32px);
@@ -2137,7 +2206,7 @@ export component StreamWindow inherits Window {
                 }
             }
             remote-update-banner := DialogSurface {
-                visible: root.remote-update-visible && !root.privacy-unlock-visible;
+                visible: root.remote-update-visible && !root.privacy-unlock-visible && !root.remote-updating-reconnecting;
                 x: (parent.width - self.width) / 2;
                 y: min(max(64px, parent.height * 0.18), max(16px, parent.height - self.height - 16px));
                 width: min(400px, parent.width - 48px);
