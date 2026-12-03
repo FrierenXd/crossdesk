@@ -21,8 +21,7 @@ case "$SIGN_IDENTITY" in
         APP_ARGS+=(--entitlements "$SCRIPT_DIR/entitlements.plist")
         ;;
     *)
-        echo "CROSSDESK_MACOS_SIGN_IDENTITY must be a full Developer ID Application name or '-'." >&2
-        exit 1
+        SIGN_ARGS+=(--timestamp=none)
         ;;
 esac
 
@@ -50,5 +49,6 @@ done < <(find "$APP_BUNDLE/Contents/Frameworks" -type f -name '*.dylib' -print0)
 codesign "${SIGN_ARGS[@]}" "$APP_BUNDLE/Contents/MacOS/crossdesk_updater"
 codesign "${SIGN_ARGS[@]}" ${APP_ARGS[@]+"${APP_ARGS[@]}"} "$APP_BUNDLE"
 codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+codesign -d -r - "$APP_BUNDLE" 2>&1 || true
 
 echo "App signed with: $SIGN_IDENTITY"

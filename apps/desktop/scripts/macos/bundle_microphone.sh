@@ -19,8 +19,10 @@ xcrun --sdk macosx clang++ -std=c++17 -O2 -bundle -fvisibility=hidden \
 identity="${CROSSDESK_MACOS_SIGN_IDENTITY:--}"
 sign_args=(--force --sign "$identity")
 pkg_args=()
-if [[ "$identity" != "-" ]]; then
+if [[ "$identity" == "Developer ID Application: "* ]]; then
     sign_args+=(--options runtime --timestamp)
+elif [[ "$identity" != "-" ]]; then
+    sign_args+=(--timestamp=none)
 fi
 if [[ -n "${CROSSDESK_MACOS_INSTALLER_IDENTITY:-}" ]]; then
     pkg_args+=(--sign "$CROSSDESK_MACOS_INSTALLER_IDENTITY" --timestamp)

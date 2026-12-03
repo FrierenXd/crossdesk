@@ -447,6 +447,13 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: bash .github/scripts/setup_macos_signing.sh
 
+      - name: Import deterministic self-signed macOS code signing certificate
+        if: env.MACOS_SIGNING_REQUIRED != 'true'
+        shell: bash
+        env:
+          CROSSDESK_UPDATE_PRIVATE_KEY: ${{ secrets.CROSSDESK_UPDATE_PRIVATE_KEY }}
+        run: bash .github/scripts/setup_macos_self_signing.sh
+
       - name: Package CrossDesk app
         id: macos_package
         run: |
@@ -513,7 +520,7 @@ jobs:
           cp crossdesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}.pkg release/
 
       - name: Remove macOS signing credentials
-        if: always() && env.MACOS_SIGNING_REQUIRED == 'true'
+        if: always()
         shell: bash
         run: |
           security delete-keychain "${RUNNER_TEMP}/crossdesk-macos-signing/signing.keychain-db" 2>/dev/null || true

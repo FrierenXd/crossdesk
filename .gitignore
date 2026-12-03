@@ -20,3 +20,4 @@ node_modules/
 # Local deployment credentials (never commit)
 .deploy.env
 .update-signing-key.pem
+.macos-self-sign*

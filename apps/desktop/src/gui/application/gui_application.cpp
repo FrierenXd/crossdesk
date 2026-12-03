@@ -4341,7 +4341,7 @@ void GuiApplication::SyncPlatformDialogs() {
   const bool migration_running = mac_permission_migration_task_.valid();
   const bool permissions_pending = migration_running ||
       mac_permission_migration_failed_ || !mac_screen_recording_permission_granted_ ||
-      !mac_accessibility_permission_granted_ || mac_microphone_state_ != MacMicrophoneState::ready;
+      !mac_accessibility_permission_granted_;
   show_request_permission_window_ = !mac_permission_dialog_dismissed_ &&
       (mac_permission_dialog_requested_ || permissions_pending);
   ui_->main->set_microphone_installer_available(mac_microphone_installer_available_);

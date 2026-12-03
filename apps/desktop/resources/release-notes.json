@@ -1,74 +1,52 @@
 {
   "zh-CN": [
-    "设备在线状态与远控占用状态升级为 SSE 实时推送，状态变化毫秒级同步，不再需要等待轮询。",
-    "客户端新增 HTTP Keep-Alive 连接复用与退出/注销即时离线通知，显著降低列表同步延迟。",
-    "缩短信令探测周期并修复离线判定逻辑，设备断开后及时显示离线，不再长期残留在线或占用状态。",
-    "优化更新日志生成机制，每次发布自动附带当前版本真实改动，不再重复显示旧日志。"
+    "macOS 安装包升级为固定代码签名证书，跨版本更新后将稳定保留屏幕录制与辅助功能系统权限，不再反复失效。",
+    "优化 macOS 权限弹窗逻辑，不再因可选虚拟麦克风状态在启动或更新后强行弹出系统权限配置窗口。",
+    "（提示：从旧版首次升级到此固定签名版本后，在系统设置中最后重新勾选一次权限即可，后续更新将自动沿用。）"
   ],
   "en-US": [
-    "Upgraded device online and remote-control occupancy status to real-time SSE push for near-instant UI updates.",
-    "Added HTTP Keep-Alive connection pooling and immediate offline reporting on exit or logout.",
-    "Shortened signaling presence intervals and fixed offline detection so disconnected hosts update promptly.",
-    "Automated per-release changelog generation so every update displays accurate changes for that version."
+    "Switched macOS packages to a persistent code signing identity so Screen Recording and Accessibility permissions survive future updates.",
+    "Stopped optional virtual microphone driver state from auto-opening the macOS permissions dialog on launch or after updates.",
+    "Note: Re-grant permissions once after upgrading from an older ad-hoc signed build; subsequent updates will retain them."
   ],
   "zh-Hant": [
-    "裝置線上狀態與遠控佔用狀態升級為 SSE 即時推播，狀態變更毫秒級同步。",
-    "用戶端新增 HTTP Keep-Alive 連線複用與退出/登出即時離線通知，大幅降低列表同步延遲。",
-    "縮短信令探測週期並修正離線判定邏輯，裝置中斷後即時顯示離線。",
-    "最佳化更新日誌產生機制，每次發佈自動附帶目前版本真實變更。"
+    "macOS 安裝包升級為固定程式碼簽章憑證，跨版本更新後將穩定保留螢幕錄製與輔助使用權限。",
+    "最佳化 macOS 權限彈窗邏輯，不再因可選虛擬麥克風狀態自動彈出系統權限視窗。"
   ],
   "ru-RU": [
-    "Статус сети и занятости устройств теперь доставляется в реальном времени через SSE.",
-    "Добавлено повторное использование соединений HTTP Keep-Alive и мгновенное уведомление об отключении при выходе.",
-    "Сокращён интервал опроса присутствия и исправлено определение статуса офлайн.",
-    "Автоматизирована генерация списка изменений для каждого выпуска."
+    "Сборки macOS теперь подписываются постоянным сертификатом, чтобы разрешения экрана и универсального доступа сохранялись после обновлений.",
+    "Опциональный виртуальный микрофон больше не вызывает автоматическое открытие окна системных разрешений."
   ],
   "ja": [
-    "デバイスのオンライン状態および遠隔操作中ステータスを SSE リアルタイムプッシュに対応しました。",
-    "HTTP Keep-Alive 接続再利用と終了・ログアウト時の即時オフライン通知を追加しました。",
-    "シグナリング在席確認間隔を短縮し、オフライン判定の精度を改善しました。",
-    "リリースごとの変更履歴を自動生成するよう改善しました。"
+    "macOS パッケージに固定コード署名証明書を導入し、アップデート後も画面収録とアクセシビリティ権限が維持されるようにしました。",
+    "任意の仮想マイク状態によって起動・更新時に権限ダイアログが自動表示されないようにしました。"
   ],
   "ko": [
-    "기기 온라인 상태와 원격 제어 점유 상태를 SSE 실시간 푸시로 업그레이드했습니다.",
-    "HTTP Keep-Alive 연결 재사용 및 종료/로그아웃 시 즉시 오프라인 알림을 추가했습니다.",
-    "시그널링 상태 확인 주기를 단축하고 오프라인 판정 정확도를 개선했습니다.",
-    "버전별 변경 이력이 매 릴리스마다 자동으로 생성되도록 개선했습니다."
+    "macOS 패키지에 고정 코드 서명 인증서를 적용해 업데이트 후에도 화면 기록 및 손쉬운 사용 권한이 유지되도록 개선했습니다.",
+    "선택 사항인 가상 마이크 상태로 인해 권한 창이 자동으로 뜨지 않도록 수정했습니다."
   ],
   "de": [
-    "Online- und Fernsteuerungsstatus werden jetzt in Echtzeit per SSE übertragen.",
-    "HTTP Keep-Alive-Verbindungswiederverwendung und sofortige Offline-Meldung beim Beenden hinzugefügt.",
-    "Präsenzabfrage-Intervall verkürzt und Offline-Erkennung verbessert.",
-    "Automatische Erstellung der Versionshinweise pro Release eingeführt."
+    "macOS-Pakete verwenden nun ein festes Signaturzertifikat, damit Bildschirmaufnahme- und Bedienungshilfen-Rechte nach Updates erhalten bleiben.",
+    "Der optionale virtuelle Mikrofontreiber öffnet den Berechtigungsdialog nicht mehr automatisch."
   ],
   "fr": [
-    "Le statut en ligne et d’occupation à distance est désormais poussé en temps réel via SSE.",
-    "Ajout de la réutilisation des connexions HTTP Keep-Alive et du signalement hors ligne immédiat à la fermeture.",
-    "Réduction de l’intervalle de présence et amélioration de la détection hors ligne.",
-    "Génération automatique des notes de version pour chaque publication."
+    "Les paquets macOS utilisent désormais un certificat de signature fixe afin de conserver les autorisations système après les mises à jour.",
+    "Le microphone virtuel optionnel ne déclenche plus l’ouverture automatique de la fenêtre d’autorisations."
   ],
   "es": [
-    "El estado en línea y de control remoto ahora se actualiza en tiempo real mediante SSE.",
-    "Se añadió reutilización de conexiones HTTP Keep-Alive y aviso inmediato de desconexión al salir.",
-    "Se redujo el intervalo de presencia y se corrigió la detección de dispositivos desconectados.",
-    "Se automatizó la generación de notas de versión para cada lanzamiento."
+    "Los paquetes de macOS ahora usan un certificado de firma fijo para conservar los permisos del sistema tras las actualizaciones.",
+    "El micrófono virtual opcional ya no abre automáticamente el diálogo de permisos."
   ],
   "pt-BR": [
-    "Status online e de controle remoto atualizado em tempo real via SSE.",
-    "Adicionado reuso de conexões HTTP Keep-Alive e aviso imediato de offline ao sair.",
-    "Intervalo de presença reduzido e detecção de dispositivos offline aprimorada.",
-    "Geração automática de notas de versão para cada lançamento."
+    "Os pacotes macOS agora usam um certificado de assinatura fixo para preservar as permissões do sistema entre atualizações.",
+    "O microfone virtual opcional não abre mais automaticamente a janela de permissões."
   ],
   "tr": [
-    "Cihaz çevrimiçi ve uzaktan kontrol durumu gerçek zamanlı SSE ile güncelleniyor.",
-    "HTTP Keep-Alive bağlantı yeniden kullanımı ve çıkışta anında çevrimdışı bildirimi eklendi.",
-    "Varlık yoklama aralığı kısaltıldı ve çevrimdışı algılama iyileştirildi.",
-    "Her sürüm için otomatik değişiklik günlüğü oluşturma eklendi."
+    "macOS paketleri artık güncellemeler arasında sistem izinlerini korumak için sabit bir kod imzalama sertifikası kullanıyor.",
+    "İsteğe bağlı sanal mikrofon durumu artık izin penceresini otomatik olarak açmıyor."
   ],
   "he": [
-    "סטטוס מקוון ושליטה מרחוק מתעדכנים כעת בזמן אמת באמצעות SSE.",
-    "נוסף שימוש חוזר בחיבורי HTTP Keep-Alive ודיווח מיידי על ניתוק ביציאה.",
-    "קוצר מרווח בדיקת הזמינות ושופר זיהוי התקנים מנותקים.",
-    "נוספה הפקה אוטומטית של הערות שחרור לכל גרסה."
+    "חבילות macOS חתומות כעת באישור קבוע כדי לשמור על הרשאות המערכת לאחר עדכונים.",
+    "סטטוס המיקרופון הווירטואלי האופציונלי כבר אינו פותח אוטומטית את חלון ההרשאות."
   ]
 }
