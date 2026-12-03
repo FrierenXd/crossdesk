@@ -1,4 +1,4 @@
-import { SettingsDialog, SettingsButton } from "settings_controls.slint";
+import { SettingsButton } from "settings_controls.slint";
 import { WorkbenchStyle } from "workbench_controls.slint";
 import { ScrollView } from "std-widgets.slint";
 import { FlatSurface, UiSurface } from "ui_surface.slint";
@@ -26,10 +26,23 @@ component AccountDeviceRow inherits FlatSurface {
     callback edit(AccountDeviceItem);
     callback remove(string);
 
+    private property <bool> clickable: !root.device.is-local && !root.busy;
+
     height: row-content.preferred-height;
-    background: white;
-    outline-color: root.device.is-local ? #bfd4fb : UiSurface.edge;
+    background: root.clickable && card-touch.pressed ? #eaf2ff
+        : root.clickable && card-touch.has-hover ? #f5f9ff : white;
+    outline-color: root.clickable && card-touch.has-hover ? #7aa7f7
+        : root.device.is-local ? #bfd4fb : UiSurface.edge;
     border-radius: UiRadius.control;
+    animate background, outline-color { duration: 120ms; }
+
+    card-touch := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        enabled: root.clickable;
+        mouse-cursor: root.clickable ? pointer : default;
+        clicked => { root.connect(root.device.device-id); }
+    }
 
     row-content := VerticalLayout {
         width: parent.width;
@@ -109,23 +122,24 @@ component AccountDeviceRow inherits FlatSurface {
                     text: "ID: " + root.device.formatted-id
                         + (root.device.relation == "owned" ? " · 归属绑定" : " · 手动添加")
                         + (root.device.os != "" ? " · " + root.device.os : "")
-                        + (root.device.online ? " · 在线" : " · 离线");
+                        + (root.device.online ? " · 在线" : " · 离线")
+                        + (root.clickable && card-touch.has-hover ? " · 点击即可连接" : "");
                     font-size: 11px;
-                    color: WorkbenchStyle.muted;
+                    color: root.clickable && card-touch.has-hover ? WorkbenchStyle.accent : WorkbenchStyle.muted;
                     overflow: elide;
                 }
             }
             if !root.device.is-local: SettingsButton {
-                width: max(76px, self.label-width);
+                width: max(74px, self.label-width);
                 height: 28px;
                 text-size: 11px;
                 primary: true;
                 enabled: !root.busy;
-                text: root.device.has-password ? "一键连接" : "连接";
+                text: root.device.has-password ? "免密连接" : "连接";
                 clicked => { root.connect(root.device.device-id); }
             }
             SettingsButton {
-                width: max(52px, self.label-width);
+                width: max(48px, self.label-width);
                 height: 28px;
                 text-size: 11px;
                 quiet: true;
@@ -134,7 +148,7 @@ component AccountDeviceRow inherits FlatSurface {
                 clicked => { root.edit(root.device); }
             }
             SettingsButton {
-                width: max(52px, self.label-width);
+                width: max(48px, self.label-width);
                 height: 28px;
                 text-size: 11px;
                 quiet: true;
@@ -147,7 +161,7 @@ component AccountDeviceRow inherits FlatSurface {
     }
 }
 
-export component AccountPanelDialog inherits Rectangle {
+export component AccountHomeView inherits Rectangle {
     in property <bool> logged-in: false;
     in property <bool> busy: false;
     in property <string> username;
@@ -162,6 +176,7 @@ export component AccountPanelDialog inherits Rectangle {
     in property <string> error-message;
 
     private property <bool> register-mode: false;
+    private property <bool> show-server-url: false;
     private property <string> input-username: "";
     private property <string> input-password: "";
     private property <string> input-display-name: "";
@@ -173,8 +188,9 @@ export component AccountPanelDialog inherits Rectangle {
     private property <string> form-alias: "";
     private property <string> form-group: "";
     private property <string> form-password: "";
+    private property <length> scrollbar-gutter: 18px;
 
-    callback close();
+    callback switch-to-id-connect();
     callback login(string, string, string);
     callback register(string, string, string, string, string);
     callback logout();
@@ -184,50 +200,27 @@ export component AccountPanelDialog inherits Rectangle {
     callback save-device(bool, string, string, string, string);
     callback delete-device(string);
 
-    background: #15223835;
-    TouchArea { }
-    forward-focus: focus;
-    focus := FocusScope {
-        key-pressed(event) => {
-            if event.text == Key.Escape { root.close(); return accept; }
-            return reject;
-        }
-    }
+    background: transparent;
 
-    dialog := SettingsDialog {
-        private property <length> scrollbar-gutter: 22px;
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
-        width: min(580px, parent.width - 28px);
-        height: min(460px, parent.height - 28px);
-        min-width: 0px;
-        max-width: parent.width - 28px;
-        min-height: 0px;
-        max-height: parent.height - 28px;
-        title: root.logged-in ? "我的设备" : (root.register-mode ? "邀请码注册" : "账号登录");
-        badge-count: root.logged-in ? root.devices.length : 0;
-        header-status: root.busy ? "同步中..." : "";
-        close-label: "关闭";
-        close => { root.close(); }
+    ScrollView {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        horizontal-scrollbar-policy: always-off;
+        vertical-scrollbar-policy: as-needed;
+        viewport-width: self.visible-width;
+        viewport-height: content.preferred-height;
 
-        ScrollView {
-            x: 24px;
-            y: 64px;
-            width: parent.width - 56px + dialog.scrollbar-gutter;
-            height: parent.height - 84px;
-            horizontal-scrollbar-policy: always-off;
-            vertical-scrollbar-policy: as-needed;
-            viewport-width: self.visible-width;
-            viewport-height: content.preferred-height;
-
-            content := VerticalLayout {
-                x: 0px;
-                y: 0px;
-                width: max(0px, parent.visible-width - dialog.scrollbar-gutter);
-                height: self.preferred-height;
-                spacing: 12px;
-                padding: 0px;
-                alignment: start;
+        content := VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: max(0px, parent.visible-width - root.scrollbar-gutter);
+            height: self.preferred-height;
+            spacing: 10px;
+            padding-top: 2px;
+            padding-bottom: 10px;
+            alignment: start;
 
                 if root.error-message != "": FlatSurface {
                     background: #fef2f2;
@@ -273,8 +266,26 @@ export component AccountPanelDialog inherits Rectangle {
                     auth-form := VerticalLayout {
                         width: parent.width;
                         height: self.preferred-height;
-                        padding: 16px;
-                        spacing: 10px;
+                        padding: 20px;
+                        spacing: 11px;
+
+                        VerticalLayout {
+                            spacing: 3px;
+                            Text {
+                                text: root.register-mode ? "邀请码注册" : "登录 CrossDesk";
+                                font-size: 17px;
+                                font-weight: 600;
+                                color: WorkbenchStyle.text;
+                            }
+                            Text {
+                                text: root.register-mode
+                                    ? "团队内部自用：公开注册已关闭，请输入管理员发放的邀请码。"
+                                    : "登录后直接查看账号下设备，点击即可免密远程连接。";
+                                font-size: 11px;
+                                color: WorkbenchStyle.muted;
+                                wrap: word-wrap;
+                            }
+                        }
 
                         HorizontalLayout {
                             spacing: 8px;
@@ -292,18 +303,18 @@ export component AccountPanelDialog inherits Rectangle {
                                 text: "邀请码注册";
                                 clicked => { root.register-mode = true; }
                             }
+                            Rectangle { horizontal-stretch: 1; }
+                            SettingsButton {
+                                width: max(68px, self.label-width);
+                                height: 28px;
+                                text-size: 11px;
+                                quiet: true;
+                                text: root.show-server-url ? "收起地址" : "服务地址";
+                                clicked => { root.show-server-url = !root.show-server-url; }
+                            }
                         }
 
-                        Text {
-                            text: root.register-mode
-                                ? "团队内部自用：公开注册已关闭，请输入管理员提供的邀请码。"
-                                : "登录后可同步个人主机列表，并支持已绑定/收藏主机的一键免密远程连接。";
-                            font-size: 11px;
-                            color: WorkbenchStyle.muted;
-                            wrap: word-wrap;
-                        }
-
-                        VerticalLayout {
+                        if root.show-server-url: VerticalLayout {
                             spacing: 4px;
                             Text { text: "账号服务地址"; font-size: 11px; color: WorkbenchStyle.muted; }
                             RoundedLineEdit {
@@ -317,7 +328,7 @@ export component AccountPanelDialog inherits Rectangle {
                             spacing: 4px;
                             Text { text: "用户名"; font-size: 11px; color: WorkbenchStyle.muted; }
                             RoundedLineEdit {
-                                height: 30px;
+                                height: 32px;
                                 text <=> root.input-username;
                                 placeholder-text: "输入用户名";
                                 accepted => {
@@ -332,7 +343,7 @@ export component AccountPanelDialog inherits Rectangle {
                             spacing: 4px;
                             Text { text: "昵称（可选）"; font-size: 11px; color: WorkbenchStyle.muted; }
                             RoundedLineEdit {
-                                height: 30px;
+                                height: 32px;
                                 text <=> root.input-display-name;
                                 placeholder-text: "例如：张三";
                             }
@@ -342,7 +353,7 @@ export component AccountPanelDialog inherits Rectangle {
                             spacing: 4px;
                             Text { text: "密码"; font-size: 11px; color: WorkbenchStyle.muted; }
                             RoundedLineEdit {
-                                height: 30px;
+                                height: 32px;
                                 text <=> root.input-password;
                                 input-type: InputType.password;
                                 placeholder-text: "输入密码";
@@ -358,22 +369,21 @@ export component AccountPanelDialog inherits Rectangle {
                             spacing: 4px;
                             Text { text: "邀请码"; font-size: 11px; color: WorkbenchStyle.muted; }
                             RoundedLineEdit {
-                                height: 30px;
+                                height: 32px;
                                 text <=> root.input-invite-code;
                                 placeholder-text: "例如：CD-XXXX-XXXX";
                             }
                         }
 
                         HorizontalLayout {
-                            alignment: end;
-                            spacing: 8px;
+                            spacing: 10px;
                             SettingsButton {
-                                width: 132px;
-                                height: 32px;
+                                width: 156px;
+                                height: 34px;
                                 primary: true;
                                 enabled: !root.busy && root.input-username != "" && root.input-password != ""
                                     && (!root.register-mode || root.input-invite-code != "");
-                                text: root.register-mode ? "注册并登录" : "登录";
+                                text: root.busy ? "请稍候..." : (root.register-mode ? "注册并登录" : "登录");
                                 clicked => {
                                     if root.register-mode {
                                         root.register(root.input-username, root.input-password,
@@ -382,6 +392,15 @@ export component AccountPanelDialog inherits Rectangle {
                                         root.login(root.input-username, root.input-password, root.api-base-url);
                                     }
                                 }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                            SettingsButton {
+                                width: max(132px, self.label-width);
+                                height: 34px;
+                                text-size: 11px;
+                                quiet: true;
+                                text: "使用 ID + 密码连接 →";
+                                clicked => { root.switch-to-id-connect(); }
                             }
                         }
                     }
@@ -404,14 +423,31 @@ export component AccountPanelDialog inherits Rectangle {
                                 spacing: 2px;
                                 horizontal-stretch: 1;
                                 min-width: 0px;
-                                Text {
-                                    text: (root.display-name != "" ? root.display-name : root.username)
-                                        + " (@" + root.username + ")"
-                                        + (root.role == "admin" ? " · 管理员" : "");
-                                    font-size: 13px;
-                                    font-weight: 600;
-                                    color: WorkbenchStyle.text;
-                                    overflow: elide;
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Rectangle {
+                                            width: 8px; height: 8px; border-radius: 4px;
+                                            background: #16a34a;
+                                        }
+                                    }
+                                    Text {
+                                        text: (root.display-name != "" ? root.display-name : root.username)
+                                            + " (@" + root.username + ")"
+                                            + (root.role == "admin" ? " · 管理员" : "");
+                                        font-size: 13px;
+                                        font-weight: 600;
+                                        color: WorkbenchStyle.text;
+                                        overflow: elide;
+                                        vertical-alignment: center;
+                                    }
+                                    if root.busy: Text {
+                                        text: "同步中...";
+                                        font-size: 11px;
+                                        color: WorkbenchStyle.accent;
+                                        vertical-alignment: center;
+                                    }
                                 }
                                 Text {
                                     text: "本机 ID: " + (root.local-device-id != "" ? root.local-device-id : "获取中...")
@@ -595,12 +631,32 @@ export component AccountPanelDialog inherits Rectangle {
                         width: parent.width;
                         height: self.preferred-height;
                         padding: 20px;
-                        Text {
-                            text: "当前账号下还没有设备。开启上方“自动绑定本机”，或点击“+ 添加主机”保存常用设备。";
-                            font-size: 12px;
-                            color: WorkbenchStyle.muted;
-                            horizontal-alignment: center;
-                            wrap: word-wrap;
+                        VerticalLayout {
+                            spacing: 10px;
+                            Text {
+                                text: "当前账号下还没有设备。开启上方“自动绑定本机”，或点击“+ 添加主机”添加你的电脑。";
+                                font-size: 12px;
+                                color: WorkbenchStyle.muted;
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                alignment: center;
+                                SettingsButton {
+                                    width: max(108px, self.label-width);
+                                    height: 30px;
+                                    primary: true;
+                                    text: "+ 添加主机";
+                                    clicked => {
+                                        root.editor-is-edit = false;
+                                        root.form-device-id = "";
+                                        root.form-alias = "";
+                                        root.form-group = "";
+                                        root.form-password = "";
+                                        root.editor-open = true;
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -622,7 +678,6 @@ export component AccountPanelDialog inherits Rectangle {
                         remove(id) => { root.delete-device(id); }
                     }
                 }
-            }
         }
     }
 }

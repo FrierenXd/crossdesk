@@ -1,6 +1,6 @@
 import { SurfaceSeparator, FlatSurface, UiSurface } from "ui_surface.slint";
 import { TrustedDevicesDialog, TrustedDeviceEntry, TrustStrings } from "trusted_devices.slint";
-import { AccountPanelDialog, AccountDeviceItem } from "account_panel.slint";
+import { AccountHomeView, AccountDeviceItem } from "account_panel.slint";
 import { ControllerEntry, ServerPanel, ServerStrings } from "server_window.slint";
 import { LanStrings } from "lan_strings.slint";
 import { AboutPanel, AboutPage, AboutComponent, AboutStrings, AboutNavigationRow, AboutNavigationGroup, AboutRowSeparator } from "about_panel.slint";
@@ -905,7 +905,7 @@ export component MainWindow inherits Window {
     in property <string> trust-copy-notice;
     in-out property <string> trust-pairing-input;
     callback trust-action(string, string, string);
-    in-out property <bool> account-panel-open: false;
+    in-out property <bool> id-connect-view: false;
     in property <bool> account-logged-in: false;
     in property <bool> account-busy: false;
     in property <string> account-username;
@@ -1414,10 +1414,6 @@ export component MainWindow inherits Window {
         focus-sink := FocusScope {
             x: 0px; y: 0px; width: 0px; height: 0px;
             key-pressed(event) => {
-                if root.account-panel-open {
-                    if event.text == Key.Escape { root.account-panel-open = false; }
-                    return accept;
-                }
                 if root.feedback-open {
                     if event.text == Key.Escape { root.feedback-open = false; }
                     return accept;
@@ -1475,9 +1471,25 @@ export component MainWindow inherits Window {
 
         // A compact application toolbar keeps global actions outside device cards.
         // Center the 28px buttons above the cards with 6px of space on each side.
-        connection-mode-switch := ModeSwitch {
-            visible: !root.gallery-mode && root.ip-direct-enabled;
+        home-view-switch := ModeSwitch {
+            visible: !root.gallery-mode;
             x: 20px; y: 6px;
+            width: 164px;
+            checked: root.id-connect-view;
+            left-label: "我的设备";
+            right-label: "ID 连接";
+            tooltip: root.id-connect-view ? "切换到账号与我的设备列表" : "切换到传统 ID + 密码连接";
+            accessible-label: "主页面切换";
+            z: 8;
+            toggled(id-view) => {
+                root.menu-open = false;
+                root.id-connect-view = id-view;
+                if !id-view { root.account-open-panel(); }
+            }
+        }
+        connection-mode-switch := ModeSwitch {
+            visible: !root.gallery-mode && root.id-connect-view && root.ip-direct-enabled;
+            x: home-view-switch.x + home-view-switch.width + 8px; y: 6px;
             enabled: !root.connection-pending && !root.lan-connecting;
             checked: root.lan-mode;
             left-label: GalleryStrings.texts[67];
@@ -1489,49 +1501,15 @@ export component MainWindow inherits Window {
         }
         open-gallery-button := WorkbenchButton {
             visible: !root.gallery-mode;
-            x: root.ip-direct-enabled ? connection-mode-switch.x + connection-mode-switch.width + 8px : 20px;
-            y: connection-mode-switch.y;
+            x: (root.id-connect-view && root.ip-direct-enabled)
+                ? connection-mode-switch.x + connection-mode-switch.width + 8px
+                : home-view-switch.x + home-view-switch.width + 8px;
+            y: home-view-switch.y;
             width: 80px; height: 28px;
             normal-background: white;
             text: GalleryStrings.texts[54];
             z: 8;
             clicked => { root.open-gallery(); }
-        }
-        account-button := WorkbenchButton {
-            visible: !root.gallery-mode;
-            x: open-gallery-button.x + open-gallery-button.width + 8px;
-            y: open-gallery-button.y;
-            width: min(210px, account-button-content.preferred-width); height: 28px;
-            normal-background: root.account-logged-in ? #eef4ff : white;
-            hover-background: root.account-logged-in ? #e1ecff : WorkbenchStyle.hover-surface;
-            normal-outline-color: root.account-logged-in ? #b9d0fa : UiSurface.edge;
-            text-color: root.account-logged-in ? #1e40af : WorkbenchStyle.text;
-            z: 8;
-            clicked => {
-                root.menu-open = false;
-                root.account-panel-open = true;
-                root.account-open-panel();
-            }
-            account-button-content := HorizontalLayout {
-                alignment: center; padding-left: 10px; padding-right: 10px; spacing: 6px;
-                VerticalLayout {
-                    alignment: center;
-                    Rectangle {
-                        width: 7px; height: 7px; border-radius: 3.5px;
-                        background: root.account-logged-in ? #16a34a : #94a3b8;
-                    }
-                }
-                Text {
-                    text: root.account-logged-in
-                        ? ((root.account-display-name != "" ? root.account-display-name : root.account-username)
-                            + " · 设备(" + root.account-devices.length + ")")
-                        : "账号登录";
-                    font-size: 12px; font-weight: 500;
-                    color: account-button.text-color;
-                    overflow: elide;
-                    vertical-alignment: center;
-                }
-            }
         }
         controlled-button := WorkbenchButton {
             visible: !root.gallery-mode && root.controllers.length > 0;
@@ -1601,8 +1579,37 @@ export component MainWindow inherits Window {
             }
         }
 
+        AccountHomeView {
+            visible: !root.gallery-mode && !root.id-connect-view;
+            x: 20px;
+            y: 42px;
+            width: parent.width - 40px;
+            height: parent.height - 28px - 44px - config-notice.height;
+            logged-in: root.account-logged-in;
+            busy: root.account-busy;
+            username: root.account-username;
+            display-name: root.account-display-name;
+            role: root.account-role;
+            auto-bind-local: root.account-auto-bind-local;
+            local-bound: root.account-local-bound;
+            local-device-id: root.local-id;
+            api-base-url <=> root.account-api-base-url;
+            devices: root.account-devices;
+            status-message: root.account-status-message;
+            error-message: root.account-error-message;
+            switch-to-id-connect => { root.id-connect-view = true; }
+            login(u, p, base) => { root.account-login(u, p, base); }
+            register(u, p, d, inv, base) => { root.account-register(u, p, d, inv, base); }
+            logout => { root.account-logout(); }
+            refresh-devices => { root.account-refresh-devices(); }
+            toggle-auto-bind(enabled, force) => { root.account-toggle-auto-bind(enabled, force); }
+            connect-device(id) => { root.account-connect-device(id); }
+            save-device(is-edit, id, alias, group, pwd) => { root.account-save-device(is-edit, id, alias, group, pwd); }
+            delete-device(id) => { root.account-delete-device(id); }
+        }
+
         Rectangle {
-            y: 0px; height: parent.height - 28px; visible: !root.gallery-mode;
+            y: 0px; height: parent.height - 28px; visible: !root.gallery-mode && root.id-connect-view;
         // Two balanced cards keep identity and connection actions distinct.
         Rectangle {
             x: 20px; y: 40px; width: parent.width - 40px; height: 208px;
@@ -3673,31 +3680,6 @@ export component MainWindow inherits Window {
         pairing-input <=> root.trust-pairing-input;
         close => { root.trust-action("close", "", ""); root.trusted-devices-open = false; }
         action(action, id, key) => { root.trust-action(action, id, key); }
-    }
-
-    if root.account-panel-open: AccountPanelDialog {
-        z: 52;
-        logged-in: root.account-logged-in;
-        busy: root.account-busy;
-        username: root.account-username;
-        display-name: root.account-display-name;
-        role: root.account-role;
-        auto-bind-local: root.account-auto-bind-local;
-        local-bound: root.account-local-bound;
-        local-device-id: root.local-id;
-        api-base-url <=> root.account-api-base-url;
-        devices: root.account-devices;
-        status-message: root.account-status-message;
-        error-message: root.account-error-message;
-        close => { root.account-panel-open = false; }
-        login(u, p, base) => { root.account-login(u, p, base); }
-        register(u, p, d, inv, base) => { root.account-register(u, p, d, inv, base); }
-        logout => { root.account-logout(); }
-        refresh-devices => { root.account-refresh-devices(); }
-        toggle-auto-bind(enabled, force) => { root.account-toggle-auto-bind(enabled, force); }
-        connect-device(id) => { root.account-connect-device(id); }
-        save-device(is-edit, id, alias, group, pwd) => { root.account-save-device(is-edit, id, alias, group, pwd); }
-        delete-device(id) => { root.account-delete-device(id); }
     }
 
     if root.self-host-settings-open: Rectangle {

@@ -5045,7 +5045,6 @@ void GuiApplication::SyncAccountUi() {
                                         password_saved_);
 
   if (auto cred = account_manager_->TakePendingConnect()) {
-    ui_->main->set_account_panel_open(false);
     if (auto existing = FindRemoteSession(cred->device_id);
         existing && !existing->closing_ && existing->connection_established_) {
       ShowStreamWindow(existing);
