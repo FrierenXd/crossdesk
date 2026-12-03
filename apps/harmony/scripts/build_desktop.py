@@ -54,7 +54,7 @@ def write_about_resources(output, version):
 
     revision = git(ROOT, 'rev-parse', 'HEAD')
     mini = git(ROOT / 'deps/submodules/minirtc', 'rev-parse', 'HEAD')
-    repository = 'https://github.com/kunkundi/crossdesk'
+    repository = 'https://github.com/FrierenXd/crossdesk'
     source = repository + (f'/tree/{revision}' if revision else '')
     gpl = {'title': 'GNU GPL v3', 'text': (ROOT / 'LICENSE').read_text()}
     components = [

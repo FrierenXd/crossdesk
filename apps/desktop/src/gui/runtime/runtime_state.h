@@ -64,6 +64,7 @@ struct RecentConnectionsState {
       recent_connections_;
   std::vector<std::string> recent_connection_ids_;
   std::vector<std::string> gallery_presence_ids_;
+  std::vector<std::string> account_presence_ids_;
   uint32_t recent_connection_image_save_time_ = 0;
   DevicePresenceCache device_presence_cache_;
   std::atomic<bool> need_to_send_recent_connections_{true};
@@ -160,7 +161,7 @@ struct UserSettingsState {
   bool enable_self_hosted_ = true;
   int language_button_value_last_ = 0;
   int video_encode_format_button_value_last_ = 0;
-  bool enable_self_hosted_last_ = false;
+  bool enable_self_hosted_last_ = true;
   bool enable_autostart_ = false;
   bool enable_autostart_last_ = false;
   bool enable_daemon_ = false;

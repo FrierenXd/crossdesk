@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ENV_FILE="${ROOT_DIR}/.deploy.env"
+
+if [[ ! -f "${ENV_FILE}" ]]; then
+  echo "Missing ${ENV_FILE}. Create it with DEPLOY_HOST, DEPLOY_USER, DEPLOY_PASSWORD, DEPLOY_DOMAIN." >&2
+  exit 1
+fi
+
+# shellcheck disable=SC1090
+source "${ENV_FILE}"
+
+: "${DEPLOY_HOST:?DEPLOY_HOST is required in .deploy.env}"
+: "${DEPLOY_USER:?DEPLOY_USER is required in .deploy.env}"
+: "${DEPLOY_PASSWORD:?DEPLOY_PASSWORD is required in .deploy.env}"
+: "${DEPLOY_DOMAIN:?DEPLOY_DOMAIN is required in .deploy.env}"
+
+REMOTE="${DEPLOY_USER}@${DEPLOY_HOST}"
+SSH_OPTS=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR)
+REMOTE_DIR="/opt/crossdesk-account"
+
+run_ssh() {
+  sshpass -p "${DEPLOY_PASSWORD}" ssh "${SSH_OPTS[@]}" "${REMOTE}" "$@"
+}
+
+run_scp() {
+  sshpass -p "${DEPLOY_PASSWORD}" scp "${SSH_OPTS[@]}" "$@"
+}
+
+echo "[1/5] Building static Linux amd64 binary for crossdesk-account..."
+BUILD_DIR="$(mktemp -d)"
+trap 'rm -rf "${BUILD_DIR}"' EXIT
+(
+  cd "${ROOT_DIR}/apps/account-server"
+  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "${BUILD_DIR}/crossdesk-account" ./cmd/server
+)
+
+echo "[2/5] Preparing ${REMOTE_DIR} and Docker network on ${DEPLOY_HOST}..."
+run_ssh "mkdir -p ${REMOTE_DIR}/data && \
+  (docker network inspect crossdesk_internal >/dev/null 2>&1 || docker network create crossdesk_internal) && \
+  (docker network inspect crossdesk_internal --format '{{range .Containers}}{{.Name}} {{end}}' | grep -qw crossdesk_web || docker network connect crossdesk_internal crossdesk_web)"
+
+echo "[3/5] Uploading binary and deployment manifests..."
+run_scp "${BUILD_DIR}/crossdesk-account" \
+  "${ROOT_DIR}/apps/account-server/Dockerfile.prebuilt" \
+  "${ROOT_DIR}/apps/account-server/docker-compose.yml" \
+  "${REMOTE}:${REMOTE_DIR}/"
+
+echo "[4/5] Ensuring .env, starting container, and configuring nginx /account/ proxy..."
+run_ssh 'bash -s' <<'EOF'
+set -euo pipefail
+cd /opt/crossdesk-account
+
+if [[ ! -f .env ]]; then
+  SECRET_KEY="$(openssl rand -hex 32)"
+  ADMIN_PWD="$(openssl rand -base64 12 | tr -dc 'A-Za-z0-9' | head -c 14)"
+  cat >.env <<ENVEOF
+LISTEN_ADDR=:8090
+DB_PATH=/data/account.db
+APP_SECRET_KEY=${SECRET_KEY}
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=${ADMIN_PWD}
+TRUST_PROXY=true
+ENVEOF
+  chmod 600 .env
+  echo "GENERATED_ADMIN_PASSWORD=${ADMIN_PWD}"
+fi
+
+docker compose up -d --build
+
+SITE_CONF="/opt/crossdesk-web/site.conf"
+if ! grep -q 'location \^~ /account/' "${SITE_CONF}"; then
+  cp "${SITE_CONF}" "${SITE_CONF}.bak.$(date +%s)"
+  python3 - "${SITE_CONF}" <<'PYEOF'
+import sys
+path = sys.argv[1]
+text = open(path, 'r', encoding='utf-8').read()
+block = """    location ^~ /account/ {
+        proxy_pass http://crossdesk_account:8090/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Prefix /account;
+    }
+
+"""
+anchor = "    location / {"
+assert anchor in text, "Expected location / block in site.conf"
+text = text.replace(anchor, block + anchor, 1)
+open(path, 'w', encoding='utf-8').write(text)
+PYEOF
+  docker exec crossdesk_web nginx -t
+  docker exec crossdesk_web nginx -s reload
+fi
+EOF
+
+echo "[5/5] Verifying live health endpoint..."
+sleep 2
+curl -fsS "https://${DEPLOY_DOMAIN}:8443/account/api/v1/health"
+echo ""
+echo "Deployment complete!"
+echo "  API Base:      https://${DEPLOY_DOMAIN}:8443/account/api/v1"
+echo "  Admin Console: https://${DEPLOY_DOMAIN}:8443/account/admin"

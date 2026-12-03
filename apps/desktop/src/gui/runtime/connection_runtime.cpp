@@ -83,9 +83,13 @@ void GuiRuntime::HandleConnectionStatusChange() {
     return;
   }
   last_presence_request_attempt_at_ = now;
+  std::vector<std::string> extra_presence_ids = gallery_presence_ids_;
+  extra_presence_ids.insert(extra_presence_ids.end(),
+                            account_presence_ids_.begin(),
+                            account_presence_ids_.end());
   const auto message =
       BuildDevicePresenceRequest(client_id_, recent_connection_ids_, true, {},
-                                 gallery_presence_ids_).dump();
+                                 extra_presence_ids).dump();
   if (PeerSendSignalMessage(peer_, message.data(), message.size()) == 0) {
     next_presence_refresh_at_ = now + kPresenceRefreshInterval;
   } else {

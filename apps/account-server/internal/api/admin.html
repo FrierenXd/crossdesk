@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CrossDesk 团队账号与设备管理后台</title>
+  <style>
+    :root { --bg: #f5f7fb; --card: #ffffff; --text: #1b2430; --muted: #64748b; --border: #e2e8f0; --accent: #2563eb; --danger: #dc2626; --ok: #16a34a; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); }
+    header { background: var(--card); border-bottom: 1px solid var(--border); padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; }
+    header h1 { margin: 0; font-size: 17px; }
+    .wrap { max-width: 1080px; margin: 24px auto; padding: 0 16px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 18px; margin-bottom: 18px; }
+    .login-box { max-width: 380px; margin: 72px auto; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; flex: 1; min-width: 150px; }
+    label { font-size: 12px; color: var(--muted); }
+    input, select { padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 14px; background: #fff; }
+    button { padding: 8px 14px; border: none; border-radius: 6px; background: var(--accent); color: #fff; font-size: 13px; cursor: pointer; font-weight: 500; }
+    button.secondary { background: #e2e8f0; color: var(--text); }
+    button.danger { background: var(--danger); color: #fff; }
+    button.sm { padding: 4px 9px; font-size: 12px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tab { background: #e2e8f0; color: var(--text); }
+    .tab.active { background: var(--accent); color: #fff; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 9px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; }
+    .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+    .badge.ok { background: #dcfce7; color: #166534; }
+    .badge.warn { background: #fef3c7; color: #92400e; }
+    .badge.off { background: #fee2e2; color: #991b1b; }
+    .badge.info { background: #dbeafe; color: #1e40af; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .msg { padding: 10px 12px; border-radius: 6px; margin-bottom: 12px; font-size: 13px; display: none; }
+    .msg.err { display: block; background: #fee2e2; color: #991b1b; }
+    .msg.ok { display: block; background: #dcfce7; color: #166534; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>CrossDesk 账号与主机管理后台</h1>
+    <div class="row" id="header-actions" style="display:none">
+      <span id="whoami" style="font-size:13px;color:var(--muted)"></span>
+      <button class="secondary sm" onclick="refreshAll()">刷新</button>
+      <button class="secondary sm" onclick="logout()">退出登录</button>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <div id="banner" class="msg"></div>
+
+    <div id="login-view" class="card login-box">
+      <h2 style="margin-top:0;font-size:16px">管理员登录</h2>
+      <p style="font-size:12px;color:var(--muted);margin-top:0">本系统已关闭公开注册，仅支持管理员创建账号或邀请码注册。</p>
+      <div class="field"><label>用户名</label><input id="l-user" value="admin" autocomplete="username" /></div>
+      <div class="field"><label>密码</label><input id="l-pass" type="password" autocomplete="current-password" /></div>
+      <button style="width:100%" onclick="login()">登录</button>
+    </div>
+
+    <div id="main-view" class="hidden">
+      <div class="tabs">
+        <button class="tab active" id="tab-btn-users" onclick="switchTab('users')">团队账号</button>
+        <button class="tab" id="tab-btn-invites" onclick="switchTab('invites')">邀请码</button>
+        <button class="tab" id="tab-btn-devices" onclick="switchTab('devices')">全部设备</button>
+      </div>
+
+      <div id="panel-users">
+        <div class="card">
+          <h3 style="margin-top:0;font-size:15px">创建新账号</h3>
+          <div class="row">
+            <div class="field"><label>用户名 (3-32位字母数字)</label><input id="u-name" placeholder="alice" /></div>
+            <div class="field"><label>显示名称</label><input id="u-display" placeholder="Alice" /></div>
+            <div class="field"><label>初始密码 (至少6位)</label><input id="u-pass" type="password" placeholder="••••••" /></div>
+            <div class="field" style="max-width:130px"><label>角色</label>
+              <select id="u-role"><option value="user">普通成员</option><option value="admin">管理员</option></select>
+            </div>
+            <button style="margin-top:6px" onclick="createUser()">创建账号</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3 style="margin-top:0;font-size:15px">成员列表</h3>
+          <table>
+            <thead><tr><th>ID</th><th>用户名</th><th>昵称</th><th>角色</th><th>设备数</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody id="users-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="panel-invites" class="hidden">
+        <div class="card">
+          <h3 style="margin-top:0;font-size:15px">生成邀请码</h3>
+          <div class="row">
+            <div class="field"><label>备注</label><input id="i-note" placeholder="给新同事使用" /></div>
+            <div class="field" style="max-width:120px"><label>可用次数</label><input id="i-uses" type="number" min="1" value="1" /></div>
+            <div class="field" style="max-width:140px"><label>有效期(小时,0永不过期)</label><input id="i-hours" type="number" min="0" value="168" /></div>
+            <div class="field" style="max-width:120px"><label>角色</label>
+              <select id="i-role"><option value="user">普通成员</option><option value="admin">管理员</option></select>
+            </div>
+            <button style="margin-top:6px" onclick="createInvite()">生成邀请码</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3 style="margin-top:0;font-size:15px">邀请码列表</h3>
+          <table>
+            <thead><tr><th>邀请码</th><th>备注</th><th>角色</th><th>已用/上限</th><th>过期时间</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody id="invites-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="panel-devices" class="hidden">
+        <div class="card">
+          <h3 style="margin-top:0;font-size:15px">团队全部已绑定/收藏设备</h3>
+          <table>
+            <thead><tr><th>归属用户</th><th>设备 ID</th><th>备注名</th><th>主机名/系统</th><th>分组</th><th>类型</th><th>免密凭据</th><th>最近心跳</th></tr></thead>
+            <tbody id="devices-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const apiBase = window.location.pathname.replace(/\/admin\/?$/, '') + '/api/v1';
+    let token = localStorage.getItem('cd_admin_token') || '';
+    let me = null;
+
+    function showMsg(text, ok) {
+      const el = document.getElementById('banner');
+      el.textContent = text;
+      el.className = 'msg ' + (ok ? 'ok' : 'err');
+      if (ok) setTimeout(() => { el.className = 'msg'; }, 3500);
+    }
+
+    async function api(path, opts = {}) {
+      const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+      if (token) headers['Authorization'] = 'Bearer ' + token;
+      const res = await fetch(apiBase + path, Object.assign({}, opts, { headers }));
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || ('HTTP ' + res.status));
+      return data;
+    }
+
+    async function login() {
+      try {
+        const data = await api('/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({
+            username: document.getElementById('l-user').value.trim(),
+            password: document.getElementById('l-pass').value,
+            device_label: 'web-admin'
+          })
+        });
+        if (data.user.role !== 'admin') throw new Error('仅管理员可访问管理后台');
+        token = data.access_token;
+        localStorage.setItem('cd_admin_token', token);
+        me = data.user;
+        enterMain();
+      } catch (e) {
+        showMsg(e.message, false);
+      }
+    }
+
+    function logout() {
+      token = '';
+      me = null;
+      localStorage.removeItem('cd_admin_token');
+      document.getElementById('main-view').classList.add('hidden');
+      document.getElementById('header-actions').style.display = 'none';
+      document.getElementById('login-view').classList.remove('hidden');
+    }
+
+    function switchTab(name) {
+      ['users', 'invites', 'devices'].forEach(t => {
+        document.getElementById('panel-' + t).classList.toggle('hidden', t !== name);
+        document.getElementById('tab-btn-' + t).classList.toggle('active', t === name);
+      });
+    }
+
+    async function enterMain() {
+      document.getElementById('login-view').classList.add('hidden');
+      document.getElementById('main-view').classList.remove('hidden');
+      document.getElementById('header-actions').style.display = 'flex';
+      document.getElementById('whoami').textContent = me.display_name + ' (@' + me.username + ')';
+      await refreshAll();
+    }
+
+    function fmtTime(ts) {
+      if (!ts) return '—';
+      return new Date(ts * 1000).toLocaleString();
+    }
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    async function refreshAll() {
+      try {
+        const [uRes, iRes, dRes] = await Promise.all([
+          api('/admin/users'),
+          api('/admin/invites'),
+          api('/admin/devices')
+        ]);
+        renderUsers(uRes.users || []);
+        renderInvites(iRes.invites || []);
+        renderDevices(dRes.devices || []);
+      } catch (e) {
+        if (/unauthorized|expired|invalid_token/i.test(e.message)) logout();
+        showMsg(e.message, false);
+      }
+    }
+
+    function renderUsers(users) {
+      document.getElementById('users-tbody').innerHTML = users.map(u => `
+        <tr>
+          <td>${u.id}</td>
+          <td class="mono">${esc(u.username)}</td>
+          <td>${esc(u.display_name)}</td>
+          <td><span class="badge ${u.role === 'admin' ? 'info' : 'ok'}">${u.role === 'admin' ? '管理员' : '成员'}</span></td>
+          <td>${u.device_count || 0}</td>
+          <td><span class="badge ${u.disabled ? 'off' : 'ok'}">${u.disabled ? '已禁用' : '正常'}</span></td>
+          <td class="row">
+            <button class="secondary sm" onclick="resetPassword(${u.id}, '${esc(u.username)}')">重置密码</button>
+            ${u.id !== me.id ? `<button class="secondary sm" onclick="toggleDisable(${u.id}, ${!u.disabled})">${u.disabled ? '启用' : '禁用'}</button>` : ''}
+            ${u.id !== me.id ? `<button class="danger sm" onclick="deleteUser(${u.id}, '${esc(u.username)}')">删除</button>` : ''}
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function renderInvites(invites) {
+      const now = Math.floor(Date.now() / 1000);
+      document.getElementById('invites-tbody').innerHTML = invites.map(inv => {
+        const expired = inv.expires_at > 0 && now > inv.expires_at;
+        const exhausted = inv.max_uses > 0 && inv.used_count >= inv.max_uses;
+        const active = !inv.revoked && !expired && !exhausted;
+        const label = inv.revoked ? '已作废' : (expired ? '已过期' : (exhausted ? '已用完' : '有效'));
+        return `
+          <tr>
+            <td class="mono"><strong>${esc(inv.code)}</strong></td>
+            <td>${esc(inv.note || '—')}</td>
+            <td>${inv.role === 'admin' ? '管理员' : '成员'}</td>
+            <td>${inv.used_count} / ${inv.max_uses}</td>
+            <td>${inv.expires_at ? fmtTime(inv.expires_at) : '永不过期'}</td>
+            <td><span class="badge ${active ? 'ok' : 'off'}">${label}</span></td>
+            <td class="row">
+              <button class="secondary sm" onclick="copyText('${esc(inv.code)}')">复制</button>
+              ${active ? `<button class="danger sm" onclick="revokeInvite('${esc(inv.code)}')">作废</button>` : ''}
+            </td>
+          </tr>`;
+      }).join('');
+    }
+
+    function renderDevices(devices) {
+      document.getElementById('devices-tbody').innerHTML = devices.map(d => `
+        <tr>
+          <td class="mono">${esc(d.owner_username || d.owner_user_id)}</td>
+          <td class="mono">${esc(d.device_id)}</td>
+          <td>${esc(d.alias || '—')}</td>
+          <td>${esc(d.hostname || '—')} ${d.os ? '(' + esc(d.os) + ')' : ''}</td>
+          <td>${esc(d.group_name || '—')}</td>
+          <td><span class="badge ${d.relation === 'owned' ? 'info' : 'warn'}">${d.relation === 'owned' ? '本机绑定' : '手动添加'}</span></td>
+          <td><span class="badge ${d.has_password ? 'ok' : 'off'}">${d.has_password ? '已托管' : '未保存'}</span></td>
+          <td>${d.online_recent ? '<span class="badge ok">在线</span> ' : ''}${fmtTime(d.last_seen_at)}</td>
+        </tr>
+      `).join('');
+    }
+
+    async function createUser() {
+      try {
+        await api('/admin/users', {
+          method: 'POST',
+          body: JSON.stringify({
+            username: document.getElementById('u-name').value.trim(),
+            display_name: document.getElementById('u-display').value.trim(),
+            password: document.getElementById('u-pass').value,
+            role: document.getElementById('u-role').value
+          })
+        });
+        document.getElementById('u-name').value = '';
+        document.getElementById('u-display').value = '';
+        document.getElementById('u-pass').value = '';
+        showMsg('账号已创建', true);
+        await refreshAll();
+      } catch (e) { showMsg(e.message, false); }
+    }
+
+    async function resetPassword(id, username) {
+      const pwd = prompt('为用户 ' + username + ' 设置新密码（至少6位）:');
+      if (!pwd) return;
+      try {
+        await api('/admin/users/' + id, { method: 'PATCH', body: JSON.stringify({ password: pwd }) });
+        showMsg('已重置 ' + username + ' 的密码', true);
+      } catch (e) { showMsg(e.message, false); }
+    }
+
+    async function toggleDisable(id, disabled) {
+      try {
+        await api('/admin/users/' + id, { method: 'PATCH', body: JSON.stringify({ disabled }) });
+        showMsg(disabled ? '已禁用账号' : '已启用账号', true);
+        await refreshAll();
+      } catch (e) { showMsg(e.message, false); }
+    }
+
+    async function deleteUser(id, username) {
+      if (!confirm('确认删除用户 ' + username + ' 及其所有设备记录？')) return;
+      try {
+        await api('/admin/users/' + id, { method: 'DELETE' });
+        showMsg('已删除用户 ' + username, true);
+        await refreshAll();
+      } catch (e) { showMsg(e.message, false); }
+    }
+
+    async function createInvite() {
+      try {
+        const data = await api('/admin/invites', {
+          method: 'POST',
+          body: JSON.stringify({
+            note: document.getElementById('i-note').value.trim(),
+            max_uses: parseInt(document.getElementById('i-uses').value, 10) || 1,
+            expires_hours: parseInt(document.getElementById('i-hours').value, 10) || 0,
+            role: document.getElementById('i-role').value
+          })
+        });
+        document.getElementById('i-note').value = '';
+        showMsg('已生成邀请码: ' + data.invite.code, true);
+        await refreshAll();
+      } catch (e) { showMsg(e.message, false); }
+    }
+
+    async function revokeInvite(code) {
+      try {
+        await api('/admin/invites/' + encodeURIComponent(code), { method: 'DELETE' });
+        showMsg('已作废邀请码 ' + code, true);
+        await refreshAll();
+      } catch (e) { showMsg(e.message, false); }
+    }
+
+    function copyText(text) {
+      navigator.clipboard?.writeText(text).then(() => showMsg('已复制: ' + text, true));
+    }
+
+    (async function init() {
+      document.getElementById('l-pass').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
+      if (!token) return;
+      try {
+        const res = await api('/auth/me');
+        if (res.user && res.user.role === 'admin') {
+          me = res.user;
+          await enterMain();
+        } else {
+          logout();
+        }
+      } catch {
+        logout();
+      }
+    })();
+  </script>
+</body>
+</html>

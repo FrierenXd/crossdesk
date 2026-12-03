@@ -1,0 +1,739 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+var (
+	ErrNotFound         = errors.New("not found")
+	ErrConflict         = errors.New("conflict")
+	ErrDeviceOwnedOther = errors.New("device already owned by another user")
+	ErrInvalidInvite    = errors.New("invalid invite code")
+)
+
+type User struct {
+	ID           int64  `json:"id"`
+	Username     string `json:"username"`
+	DisplayName  string `json:"display_name"`
+	PasswordHash string `json:"-"`
+	Role         string `json:"role"`
+	Disabled     bool   `json:"disabled"`
+	DeviceCount  int    `json:"device_count,omitempty"`
+	CreatedAt    int64  `json:"created_at"`
+	UpdatedAt    int64  `json:"updated_at"`
+	LastLoginAt  int64  `json:"last_login_at"`
+}
+
+type InviteCode struct {
+	Code      string `json:"code"`
+	Note      string `json:"note"`
+	Role      string `json:"role"`
+	MaxUses   int    `json:"max_uses"`
+	UsedCount int    `json:"used_count"`
+	ExpiresAt int64  `json:"expires_at"`
+	Revoked   bool   `json:"revoked"`
+	CreatedBy int64  `json:"created_by"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+type RefreshToken struct {
+	ID          string
+	UserID      int64
+	TokenHash   string
+	DeviceLabel string
+	ExpiresAt   int64
+	Revoked     bool
+	CreatedAt   int64
+}
+
+type Device struct {
+	ID                int64  `json:"id"`
+	OwnerUserID       int64  `json:"owner_user_id"`
+	OwnerUsername     string `json:"owner_username,omitempty"`
+	DeviceID          string `json:"device_id"`
+	Relation          string `json:"relation"`
+	Alias             string `json:"alias"`
+	Hostname          string `json:"hostname"`
+	OS                string `json:"os"`
+	GroupName         string `json:"group_name"`
+	EncryptedPassword string `json:"-"`
+	HasPassword       bool   `json:"has_password"`
+	LastSeenAt        int64  `json:"last_seen_at"`
+	OnlineRecent      bool   `json:"online_recent"`
+	CreatedAt         int64  `json:"created_at"`
+	UpdatedAt         int64  `json:"updated_at"`
+}
+
+type Store struct {
+	db *sql.DB
+}
+
+func Open(dbPath string) (*Store, error) {
+	if dbPath != ":memory:" {
+		if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
+			return nil, fmt.Errorf("create db dir: %w", err)
+		}
+	}
+	dsn := dbPath
+	if dbPath != ":memory:" {
+		dsn = fmt.Sprintf("file:%s?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)", dbPath)
+	} else {
+		dsn = "file::memory:?cache=shared&_pragma=foreign_keys(1)"
+	}
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	if err := db.Ping(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	s := &Store{db: db}
+	if err := s.migrate(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Store) Close() error {
+	return s.db.Close()
+}
+
+func (s *Store) migrate() error {
+	const schema = `
+CREATE TABLE IF NOT EXISTS users (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	username TEXT NOT NULL UNIQUE,
+	display_name TEXT NOT NULL,
+	password_hash TEXT NOT NULL,
+	role TEXT NOT NULL DEFAULT 'user',
+	disabled INTEGER NOT NULL DEFAULT 0,
+	created_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL,
+	last_login_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS invite_codes (
+	code TEXT PRIMARY KEY,
+	note TEXT NOT NULL DEFAULT '',
+	role TEXT NOT NULL DEFAULT 'user',
+	max_uses INTEGER NOT NULL DEFAULT 1,
+	used_count INTEGER NOT NULL DEFAULT 0,
+	expires_at INTEGER NOT NULL DEFAULT 0,
+	revoked INTEGER NOT NULL DEFAULT 0,
+	created_by INTEGER NOT NULL DEFAULT 0,
+	created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS refresh_tokens (
+	id TEXT PRIMARY KEY,
+	user_id INTEGER NOT NULL,
+	token_hash TEXT NOT NULL UNIQUE,
+	device_label TEXT NOT NULL DEFAULT '',
+	expires_at INTEGER NOT NULL,
+	revoked INTEGER NOT NULL DEFAULT 0,
+	created_at INTEGER NOT NULL,
+	FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user ON refresh_tokens(user_id);
+
+CREATE TABLE IF NOT EXISTS devices (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	owner_user_id INTEGER NOT NULL,
+	device_id TEXT NOT NULL,
+	relation TEXT NOT NULL DEFAULT 'owned',
+	alias TEXT NOT NULL DEFAULT '',
+	hostname TEXT NOT NULL DEFAULT '',
+	os TEXT NOT NULL DEFAULT '',
+	group_name TEXT NOT NULL DEFAULT '',
+	encrypted_password TEXT NOT NULL DEFAULT '',
+	has_password INTEGER NOT NULL DEFAULT 0,
+	last_seen_at INTEGER NOT NULL DEFAULT 0,
+	created_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL,
+	UNIQUE(owner_user_id, device_id),
+	FOREIGN KEY(owner_user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_devices_owner ON devices(owner_user_id);
+CREATE INDEX IF NOT EXISTS idx_devices_device_id ON devices(device_id);
+`
+	_, err := s.db.Exec(schema)
+	return err
+}
+
+func (s *Store) CountUsers(ctx context.Context) (int, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&count)
+	return count, err
+}
+
+func (s *Store) CreateUser(ctx context.Context, username, displayName, passwordHash, role string) (*User, error) {
+	now := time.Now().Unix()
+	username = strings.ToLower(strings.TrimSpace(username))
+	if displayName == "" {
+		displayName = username
+	}
+	if role != "admin" {
+		role = "user"
+	}
+	res, err := s.db.ExecContext(ctx,
+		`INSERT INTO users (username, display_name, password_hash, role, disabled, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, 0, ?, ?)`,
+		username, displayName, passwordHash, role, now, now)
+	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			return nil, ErrConflict
+		}
+		return nil, err
+	}
+	id, _ := res.LastInsertId()
+	return s.GetUserByID(ctx, id)
+}
+
+func (s *Store) RegisterWithInvite(ctx context.Context, username, displayName, passwordHash, inviteCode string) (*User, error) {
+	now := time.Now().Unix()
+	username = strings.ToLower(strings.TrimSpace(username))
+	code := strings.ToUpper(strings.TrimSpace(inviteCode))
+	if displayName == "" {
+		displayName = username
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var role string
+	var maxUses, usedCount, revoked int
+	var expiresAt int64
+	err = tx.QueryRowContext(ctx,
+		`SELECT role, max_uses, used_count, expires_at, revoked FROM invite_codes WHERE code = ?`,
+		code).Scan(&role, &maxUses, &usedCount, &expiresAt, &revoked)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrInvalidInvite
+	}
+	if err != nil {
+		return nil, err
+	}
+	if revoked != 0 || (maxUses > 0 && usedCount >= maxUses) || (expiresAt > 0 && now > expiresAt) {
+		return nil, ErrInvalidInvite
+	}
+
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO users (username, display_name, password_hash, role, disabled, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, 0, ?, ?)`,
+		username, displayName, passwordHash, role, now, now)
+	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "unique") {
+			return nil, ErrConflict
+		}
+		return nil, err
+	}
+	uid, _ := res.LastInsertId()
+
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE invite_codes SET used_count = used_count + 1 WHERE code = ?`, code); err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return s.GetUserByID(ctx, uid)
+}
+
+func (s *Store) GetUserByUsername(ctx context.Context, username string) (*User, error) {
+	username = strings.ToLower(strings.TrimSpace(username))
+	row := s.db.QueryRowContext(ctx,
+		`SELECT id, username, display_name, password_hash, role, disabled, created_at, updated_at, last_login_at
+		 FROM users WHERE username = ?`, username)
+	return scanUser(row)
+}
+
+func (s *Store) GetUserByID(ctx context.Context, id int64) (*User, error) {
+	row := s.db.QueryRowContext(ctx,
+		`SELECT id, username, display_name, password_hash, role, disabled, created_at, updated_at, last_login_at
+		 FROM users WHERE id = ?`, id)
+	return scanUser(row)
+}
+
+func scanUser(row *sql.Row) (*User, error) {
+	var u User
+	var disabled int
+	err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, &u.Role, &disabled, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	u.Disabled = disabled != 0
+	return &u, nil
+}
+
+func (s *Store) TouchUserLogin(ctx context.Context, userID int64) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE users SET last_login_at = ? WHERE id = ?`, time.Now().Unix(), userID)
+	return err
+}
+
+func (s *Store) UpdateUserPassword(ctx context.Context, userID int64, passwordHash string) error {
+	now := time.Now().Unix()
+	_, err := s.db.ExecContext(ctx, `UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`, passwordHash, now, userID)
+	return err
+}
+
+func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT u.id, u.username, u.display_name, u.role, u.disabled, u.created_at, u.updated_at, u.last_login_at,
+		       COUNT(d.id) AS device_count
+		FROM users u
+		LEFT JOIN devices d ON d.owner_user_id = u.id
+		GROUP BY u.id
+		ORDER BY u.id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	users := []User{}
+	for rows.Next() {
+		var u User
+		var disabled int
+		if err := rows.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Role, &disabled, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt, &u.DeviceCount); err != nil {
+			return nil, err
+		}
+		u.Disabled = disabled != 0
+		users = append(users, u)
+	}
+	return users, rows.Err()
+}
+
+func (s *Store) UpdateUserAdmin(ctx context.Context, id int64, displayName *string, role *string, disabled *bool, passwordHash *string) (*User, error) {
+	u, err := s.GetUserByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if displayName != nil {
+		u.DisplayName = strings.TrimSpace(*displayName)
+	}
+	if role != nil && (*role == "admin" || *role == "user") {
+		u.Role = *role
+	}
+	if disabled != nil {
+		u.Disabled = *disabled
+	}
+	if passwordHash != nil {
+		u.PasswordHash = *passwordHash
+	}
+	now := time.Now().Unix()
+	disInt := 0
+	if u.Disabled {
+		disInt = 1
+	}
+	_, err = s.db.ExecContext(ctx,
+		`UPDATE users SET display_name = ?, role = ?, disabled = ?, password_hash = ?, updated_at = ? WHERE id = ?`,
+		u.DisplayName, u.Role, disInt, u.PasswordHash, now, id)
+	if err != nil {
+		return nil, err
+	}
+	if u.Disabled {
+		_, _ = s.db.ExecContext(ctx, `UPDATE refresh_tokens SET revoked = 1 WHERE user_id = ?`, id)
+	}
+	return s.GetUserByID(ctx, id)
+}
+
+func (s *Store) DeleteUser(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) SaveRefreshToken(ctx context.Context, rt RefreshToken) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO refresh_tokens (id, user_id, token_hash, device_label, expires_at, revoked, created_at)
+		 VALUES (?, ?, ?, ?, ?, 0, ?)`,
+		rt.ID, rt.UserID, rt.TokenHash, rt.DeviceLabel, rt.ExpiresAt, rt.CreatedAt)
+	return err
+}
+
+func (s *Store) GetRefreshTokenByHash(ctx context.Context, hash string) (*RefreshToken, error) {
+	var rt RefreshToken
+	var revoked int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, user_id, token_hash, device_label, expires_at, revoked, created_at
+		 FROM refresh_tokens WHERE token_hash = ?`, hash).
+		Scan(&rt.ID, &rt.UserID, &rt.TokenHash, &rt.DeviceLabel, &rt.ExpiresAt, &revoked, &rt.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	rt.Revoked = revoked != 0
+	return &rt, nil
+}
+
+func (s *Store) RevokeRefreshTokenByHash(ctx context.Context, hash string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE refresh_tokens SET revoked = 1 WHERE token_hash = ?`, hash)
+	return err
+}
+
+func (s *Store) RevokeAllUserTokens(ctx context.Context, userID int64) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE refresh_tokens SET revoked = 1 WHERE user_id = ?`, userID)
+	return err
+}
+
+func (s *Store) CreateInvite(ctx context.Context, invite InviteCode) (*InviteCode, error) {
+	invite.Code = strings.ToUpper(strings.TrimSpace(invite.Code))
+	if invite.Role != "admin" {
+		invite.Role = "user"
+	}
+	if invite.MaxUses <= 0 {
+		invite.MaxUses = 1
+	}
+	invite.CreatedAt = time.Now().Unix()
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO invite_codes (code, note, role, max_uses, used_count, expires_at, revoked, created_by, created_at)
+		 VALUES (?, ?, ?, ?, 0, ?, 0, ?, ?)`,
+		invite.Code, invite.Note, invite.Role, invite.MaxUses, invite.ExpiresAt, invite.CreatedBy, invite.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return &invite, nil
+}
+
+func (s *Store) ListInvites(ctx context.Context) ([]InviteCode, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT code, note, role, max_uses, used_count, expires_at, revoked, created_by, created_at
+		 FROM invite_codes ORDER BY created_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []InviteCode{}
+	for rows.Next() {
+		var inv InviteCode
+		var revoked int
+		if err := rows.Scan(&inv.Code, &inv.Note, &inv.Role, &inv.MaxUses, &inv.UsedCount, &inv.ExpiresAt, &revoked, &inv.CreatedBy, &inv.CreatedAt); err != nil {
+			return nil, err
+		}
+		inv.Revoked = revoked != 0
+		out = append(out, inv)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) RevokeInvite(ctx context.Context, code string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE invite_codes SET revoked = 1 WHERE code = ?`, strings.ToUpper(strings.TrimSpace(code)))
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) BindOwnedDevice(ctx context.Context, userID int64, deviceID, alias, hostname, osName, groupName, encPassword string, hasPassword, force bool) (*Device, error) {
+	now := time.Now().Unix()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var existingOwnerID int64
+	err = tx.QueryRowContext(ctx,
+		`SELECT owner_user_id FROM devices WHERE device_id = ? AND relation = 'owned' AND owner_user_id != ? LIMIT 1`,
+		deviceID, userID).Scan(&existingOwnerID)
+	if err == nil {
+		if !force {
+			return nil, ErrDeviceOwnedOther
+		}
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM devices WHERE device_id = ? AND relation = 'owned' AND owner_user_id != ?`,
+			deviceID, userID); err != nil {
+			return nil, err
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+
+	var existingID int64
+	var curAlias, curGroup, curEncPwd string
+	var curHasPwd int
+	err = tx.QueryRowContext(ctx,
+		`SELECT id, alias, group_name, encrypted_password, has_password FROM devices WHERE owner_user_id = ? AND device_id = ?`,
+		userID, deviceID).Scan(&existingID, &curAlias, &curGroup, &curEncPwd, &curHasPwd)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		if alias == "" {
+			alias = hostname
+		}
+		if alias == "" {
+			alias = deviceID
+		}
+		hasPwdInt := 0
+		if hasPassword {
+			hasPwdInt = 1
+		}
+		_, err = tx.ExecContext(ctx,
+			`INSERT INTO devices (owner_user_id, device_id, relation, alias, hostname, os, group_name, encrypted_password, has_password, last_seen_at, created_at, updated_at)
+			 VALUES (?, ?, 'owned', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			userID, deviceID, alias, hostname, osName, groupName, encPassword, hasPwdInt, now, now, now)
+		if err != nil {
+			return nil, err
+		}
+	} else if err != nil {
+		return nil, err
+	} else {
+		finalAlias := curAlias
+		if alias != "" {
+			finalAlias = alias
+		} else if finalAlias == "" {
+			finalAlias = hostname
+		}
+		finalGroup := curGroup
+		if groupName != "" {
+			finalGroup = groupName
+		}
+		finalEnc := curEncPwd
+		finalHas := curHasPwd
+		if hasPassword {
+			finalEnc = encPassword
+			finalHas = 1
+		}
+		_, err = tx.ExecContext(ctx,
+			`UPDATE devices
+			 SET relation = 'owned', alias = ?, hostname = ?, os = ?, group_name = ?,
+			     encrypted_password = ?, has_password = ?, last_seen_at = ?, updated_at = ?
+			 WHERE id = ?`,
+			finalAlias, hostname, osName, finalGroup, finalEnc, finalHas, now, now, existingID)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return s.GetUserDevice(ctx, userID, deviceID)
+}
+
+func (s *Store) UpsertSavedDevice(ctx context.Context, userID int64, deviceID, alias, groupName, osName, encPassword string, hasPassword bool) (*Device, error) {
+	now := time.Now().Unix()
+	existing, err := s.GetUserDevice(ctx, userID, deviceID)
+	if errors.Is(err, ErrNotFound) {
+		if alias == "" {
+			alias = deviceID
+		}
+		hasPwdInt := 0
+		if hasPassword {
+			hasPwdInt = 1
+		}
+		_, err = s.db.ExecContext(ctx,
+			`INSERT INTO devices (owner_user_id, device_id, relation, alias, hostname, os, group_name, encrypted_password, has_password, last_seen_at, created_at, updated_at)
+			 VALUES (?, ?, 'saved', ?, '', ?, ?, ?, ?, 0, ?, ?)`,
+			userID, deviceID, alias, osName, groupName, encPassword, hasPwdInt, now, now)
+		if err != nil {
+			return nil, err
+		}
+		return s.GetUserDevice(ctx, userID, deviceID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	finalAlias := existing.Alias
+	if alias != "" {
+		finalAlias = alias
+	}
+	finalGroup := existing.GroupName
+	if groupName != "" {
+		finalGroup = groupName
+	}
+	finalOS := existing.OS
+	if osName != "" {
+		finalOS = osName
+	}
+	finalEnc := existing.EncryptedPassword
+	finalHas := 0
+	if existing.HasPassword {
+		finalHas = 1
+	}
+	if hasPassword {
+		finalEnc = encPassword
+		finalHas = 1
+	}
+	_, err = s.db.ExecContext(ctx,
+		`UPDATE devices SET alias = ?, group_name = ?, os = ?, encrypted_password = ?, has_password = ?, updated_at = ?
+		 WHERE id = ?`,
+		finalAlias, finalGroup, finalOS, finalEnc, finalHas, now, existing.ID)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetUserDevice(ctx, userID, deviceID)
+}
+
+func (s *Store) UpdateUserDevice(ctx context.Context, userID int64, deviceID string, alias *string, groupName *string, osName *string, encPassword *string, clearPassword bool) (*Device, error) {
+	dev, err := s.GetUserDevice(ctx, userID, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	if alias != nil {
+		dev.Alias = strings.TrimSpace(*alias)
+	}
+	if groupName != nil {
+		dev.GroupName = strings.TrimSpace(*groupName)
+	}
+	if osName != nil {
+		dev.OS = strings.TrimSpace(*osName)
+	}
+	if clearPassword {
+		dev.EncryptedPassword = ""
+		dev.HasPassword = false
+	} else if encPassword != nil && *encPassword != "" {
+		dev.EncryptedPassword = *encPassword
+		dev.HasPassword = true
+	}
+	hasPwdInt := 0
+	if dev.HasPassword {
+		hasPwdInt = 1
+	}
+	now := time.Now().Unix()
+	_, err = s.db.ExecContext(ctx,
+		`UPDATE devices SET alias = ?, group_name = ?, os = ?, encrypted_password = ?, has_password = ?, updated_at = ?
+		 WHERE id = ?`,
+		dev.Alias, dev.GroupName, dev.OS, dev.EncryptedPassword, hasPwdInt, now, dev.ID)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetUserDevice(ctx, userID, deviceID)
+}
+
+func (s *Store) HeartbeatDevice(ctx context.Context, userID int64, deviceID, hostname, osName string, encPassword *string) (*Device, error) {
+	dev, err := s.GetUserDevice(ctx, userID, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().Unix()
+	if hostname != "" {
+		dev.Hostname = hostname
+	}
+	if osName != "" {
+		dev.OS = osName
+	}
+	hasPwdInt := 0
+	if dev.HasPassword {
+		hasPwdInt = 1
+	}
+	if encPassword != nil && *encPassword != "" {
+		dev.EncryptedPassword = *encPassword
+		hasPwdInt = 1
+	}
+	_, err = s.db.ExecContext(ctx,
+		`UPDATE devices SET hostname = ?, os = ?, encrypted_password = ?, has_password = ?, last_seen_at = ?, updated_at = ?
+		 WHERE id = ?`,
+		dev.Hostname, dev.OS, dev.EncryptedPassword, hasPwdInt, now, now, dev.ID)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetUserDevice(ctx, userID, deviceID)
+}
+
+func (s *Store) DeleteUserDevice(ctx context.Context, userID int64, deviceID string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM devices WHERE owner_user_id = ? AND device_id = ?`, userID, deviceID)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) GetUserDevice(ctx context.Context, userID int64, deviceID string) (*Device, error) {
+	var d Device
+	var hasPwd int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, owner_user_id, device_id, relation, alias, hostname, os, group_name, encrypted_password, has_password, last_seen_at, created_at, updated_at
+		 FROM devices WHERE owner_user_id = ? AND device_id = ?`, userID, deviceID).
+		Scan(&d.ID, &d.OwnerUserID, &d.DeviceID, &d.Relation, &d.Alias, &d.Hostname, &d.OS, &d.GroupName, &d.EncryptedPassword, &hasPwd, &d.LastSeenAt, &d.CreatedAt, &d.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	d.HasPassword = hasPwd != 0
+	d.OnlineRecent = d.LastSeenAt > 0 && time.Now().Unix()-d.LastSeenAt <= 120
+	return &d, nil
+}
+
+func (s *Store) ListUserDevices(ctx context.Context, userID int64) ([]Device, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, owner_user_id, device_id, relation, alias, hostname, os, group_name, encrypted_password, has_password, last_seen_at, created_at, updated_at
+		FROM devices
+		WHERE owner_user_id = ?
+		ORDER BY CASE WHEN relation = 'owned' THEN 0 ELSE 1 END, group_name ASC, updated_at DESC`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	now := time.Now().Unix()
+	out := []Device{}
+	for rows.Next() {
+		var d Device
+		var hasPwd int
+		if err := rows.Scan(&d.ID, &d.OwnerUserID, &d.DeviceID, &d.Relation, &d.Alias, &d.Hostname, &d.OS, &d.GroupName, &d.EncryptedPassword, &hasPwd, &d.LastSeenAt, &d.CreatedAt, &d.UpdatedAt); err != nil {
+			return nil, err
+		}
+		d.HasPassword = hasPwd != 0
+		d.OnlineRecent = d.LastSeenAt > 0 && now-d.LastSeenAt <= 120
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ListAllDevicesAdmin(ctx context.Context) ([]Device, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT d.id, d.owner_user_id, u.username, d.device_id, d.relation, d.alias, d.hostname, d.os, d.group_name, d.has_password, d.last_seen_at, d.created_at, d.updated_at
+		FROM devices d
+		JOIN users u ON u.id = d.owner_user_id
+		ORDER BY d.updated_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	now := time.Now().Unix()
+	out := []Device{}
+	for rows.Next() {
+		var d Device
+		var hasPwd int
+		if err := rows.Scan(&d.ID, &d.OwnerUserID, &d.OwnerUsername, &d.DeviceID, &d.Relation, &d.Alias, &d.Hostname, &d.OS, &d.GroupName, &hasPwd, &d.LastSeenAt, &d.CreatedAt, &d.UpdatedAt); err != nil {
+			return nil, err
+		}
+		d.HasPassword = hasPwd != 0
+		d.OnlineRecent = d.LastSeenAt > 0 && now-d.LastSeenAt <= 120
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}

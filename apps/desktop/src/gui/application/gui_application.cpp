@@ -39,6 +39,7 @@
 #include <vector>
 
 #include "crossdesk_ui.h"
+#include "account_manager.h"
 #include "fa_solid_900.h"
 #include "features/about/about_catalog.h"
 #include "features/feedback/diagnostic_export.h"
@@ -1215,6 +1216,11 @@ struct GuiApplication::SlintUi {
       std::make_shared<slint::VectorModel<ui::TrustedDeviceEntry>>();
   std::shared_ptr<slint::VectorModel<ui::TrustedDeviceEntry>> trust_candidate_model =
       std::make_shared<slint::VectorModel<ui::TrustedDeviceEntry>>();
+  std::shared_ptr<slint::VectorModel<ui::AccountDeviceItem>> account_device_model =
+      std::make_shared<slint::VectorModel<ui::AccountDeviceItem>>();
+  uint64_t account_ui_revision = 0;
+  std::string account_presence_signature;
+  bool account_api_url_initialized = false;
   std::string connection_dialog_remote_id;
   bool connection_password_initialized = false;
   bool connection_dialog_gallery = false;
@@ -1406,6 +1412,8 @@ int GuiApplication::Run(bool login_launch) {
 #endif
   InitializeModules();
   update_checker_ = std::make_unique<UpdateChecker>(CROSSDESK_VERSION);
+  account_manager_ = std::make_unique<account::AccountManager>();
+  account_manager_->Start(path_manager_->GetConfigPath());
 #if CROSSDESK_HAS_UPDATER
   updater_ = std::make_unique<updater::Controller>(path_manager_->GetCachePath());
 #endif
@@ -1909,6 +1917,77 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
       SendKeyInput(std::string(text), pressed, ctrl, alt, shift, meta);
   });
   main->on_open_gallery([this] { ShowGalleryWindow(); });
+  main->set_account_devices(ui_->account_device_model);
+  main->on_account_open_panel([this] {
+    if (!account_manager_) return;
+    account_manager_->ClearMessages();
+    const auto snap = account_manager_->Snapshot();
+    if (snap.logged_in) {
+      account_manager_->RequestRefreshDevices();
+      need_to_send_recent_connections_ = true;
+    }
+  });
+  main->on_account_login([this](slint::SharedString user,
+                                slint::SharedString password,
+                                slint::SharedString api_base) {
+    if (account_manager_) {
+      account_manager_->RequestLogin(std::string(user), std::string(password),
+                                     std::string(api_base));
+    }
+  });
+  main->on_account_register([this](slint::SharedString user,
+                                   slint::SharedString password,
+                                   slint::SharedString display_name,
+                                   slint::SharedString invite_code,
+                                   slint::SharedString api_base) {
+    if (account_manager_) {
+      account_manager_->RequestRegister(
+          std::string(user), std::string(password), std::string(display_name),
+          std::string(invite_code), std::string(api_base));
+    }
+  });
+  main->on_account_logout([this] {
+    if (account_manager_) {
+      account_manager_->RequestLogout();
+    }
+  });
+  main->on_account_refresh_devices([this] {
+    if (account_manager_) {
+      account_manager_->RequestRefreshDevices();
+      need_to_send_recent_connections_ = true;
+    }
+  });
+  main->on_account_toggle_auto_bind([this](bool enabled, bool force) {
+    if (account_manager_) {
+      account_manager_->RequestSetAutoBind(enabled, force);
+    }
+  });
+  main->on_account_connect_device([this](slint::SharedString device_id) {
+    if (account_manager_) {
+      account_manager_->RequestConnectDevice(std::string(device_id));
+    }
+  });
+  main->on_account_save_device([this](bool is_edit,
+                                      slint::SharedString device_id,
+                                      slint::SharedString alias,
+                                      slint::SharedString group_name,
+                                      slint::SharedString password) {
+    if (!account_manager_) return;
+    if (is_edit) {
+      account_manager_->RequestUpdateDevice(
+          std::string(device_id), std::string(alias), std::string(group_name),
+          std::string(password));
+    } else {
+      account_manager_->RequestAddDevice(
+          std::string(device_id), std::string(alias), std::string(group_name),
+          std::string(password));
+    }
+  });
+  main->on_account_delete_device([this](slint::SharedString device_id) {
+    if (account_manager_) {
+      account_manager_->RequestDeleteDevice(std::string(device_id));
+    }
+  });
   main->on_connection_mode_changed([this, main](bool lan_mode) {
     const auto mode = lan_mode ? ConfigCenter::CONNECTION_MODE::DIRECT_IP
                                : ConfigCenter::CONNECTION_MODE::DEVICE_ID;
@@ -2329,7 +2408,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   main->on_open_manual_download([this] {
     const auto& latest = update_checker_->latest();
     OpenUrl(latest && !latest->download_url.empty() ? latest->download_url
-                                                   : "https://crossdesk.cn");
+                                                   : "https://github.com/FrierenXd/crossdesk/releases");
   });
   main->on_open_download([this, main] {
 #if CROSSDESK_HAS_UPDATER
@@ -2367,24 +2446,14 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     const std::string link(url);
     if (link.starts_with("https://")) OpenUrl(link);
   });
-  main->on_open_website([this] { OpenUrl("https://crossdesk.cn"); });
   main->on_open_feedback_github([this, main] {
-    if (!OpenUrl("https://github.com/kunkundi/crossdesk/issues/new/choose")) {
+    if (!OpenUrl("https://github.com/FrierenXd/crossdesk/issues/new/choose")) {
       main->set_feedback_succeeded(false);
       main->set_feedback_status(UiText(localization::Literal(
           "无法打开浏览器，请访问 GitHub 项目页面。", localization_language_index_)));
     }
   });
   main->on_export_diagnostic_logs([this] { ExportDiagnosticLogs(); });
-  main->on_open_afdian_sponsor([this] {
-    OpenUrl("https://afdian.com/a/kunkundi");
-  });
-  main->on_open_github_sponsor([this] {
-    OpenUrl("https://github.com/sponsors/kunkundi");
-  });
-  main->on_open_kofi_sponsor([this] {
-    OpenUrl("https://ko-fi.com/kunkundi");
-  });
   main->on_dismiss_release_welcome([this] {
     ui_->main->set_release_welcome_open(false);
     // Retry if the initial write failed while the dialog was on screen.
@@ -3192,6 +3261,7 @@ void GuiApplication::Tick() {
   UpdateVideoFrameScheduler();
   SyncIncomingControllers();
   SyncTrustedDevices();
+  SyncAccountUi();
   for (auto it = ui_->file_browsers.begin(); it != ui_->file_browsers.end();) {
     if (!it->second->Tick()) it = ui_->file_browsers.erase(it);
     else {
@@ -4955,6 +5025,99 @@ void GuiApplication::SyncTrustedDevices() {
       window->set_trusted_devices_error(UiText(localization::Literal(
           "无法读取设备身份或可信列表，请修复后再启用。", localization_language_index_)));
   }
+}
+
+void GuiApplication::SyncAccountUi() {
+  if (!account_manager_ || !ui_) return;
+
+#if defined(_WIN32)
+  constexpr const char* kOsName = "windows";
+#elif defined(__APPLE__)
+  constexpr const char* kOsName = "macos";
+#elif defined(__OHOS__)
+  constexpr const char* kOsName = "harmony";
+#elif defined(__linux__)
+  constexpr const char* kOsName = "linux";
+#else
+  constexpr const char* kOsName = "other";
+#endif
+  account_manager_->UpdateLocalHostInfo(client_id_, GetHostName(), kOsName,
+                                        password_saved_);
+
+  if (auto cred = account_manager_->TakePendingConnect()) {
+    ui_->main->set_account_panel_open(false);
+    if (auto existing = FindRemoteSession(cred->device_id);
+        existing && !existing->closing_ && existing->connection_established_) {
+      ShowStreamWindow(existing);
+    } else {
+      ConnectTo(cred->device_id, cred->access_password.c_str(), false);
+    }
+  }
+
+  const auto snap = account_manager_->Snapshot();
+  if (!ui_->account_api_url_initialized) {
+    ui_->main->set_account_api_base_url(UiText(snap.api_base_url));
+    ui_->account_api_url_initialized = true;
+  }
+
+  const std::string local_id = CompactPeerId(client_id_);
+  std::string presence_sig;
+  std::vector<std::string> presence_ids;
+  presence_ids.reserve(snap.devices.size());
+  for (const auto& d : snap.devices) {
+    const bool online =
+        device_presence_cache_.IsOnline(d.device_id) || d.online_recent ||
+        (!local_id.empty() && d.device_id == local_id && signal_connected_);
+    presence_sig += d.device_id;
+    presence_sig.push_back(online ? '1' : '0');
+    presence_sig.push_back(';');
+    if (d.device_id != local_id) {
+      presence_ids.push_back(d.device_id);
+    }
+  }
+  if (presence_ids != account_presence_ids_) {
+    account_presence_ids_ = std::move(presence_ids);
+    if (!account_presence_ids_.empty()) {
+      need_to_send_recent_connections_ = true;
+    }
+  }
+
+  if (snap.revision == ui_->account_ui_revision &&
+      presence_sig == ui_->account_presence_signature) {
+    return;
+  }
+  ui_->account_ui_revision = snap.revision;
+  ui_->account_presence_signature = std::move(presence_sig);
+
+  ui_->main->set_account_logged_in(snap.logged_in);
+  ui_->main->set_account_busy(snap.busy);
+  ui_->main->set_account_username(UiText(snap.user.username));
+  ui_->main->set_account_display_name(UiText(snap.user.display_name));
+  ui_->main->set_account_role(UiText(snap.user.role));
+  ui_->main->set_account_auto_bind_local(snap.auto_bind_local);
+  ui_->main->set_account_local_bound(snap.local_bound);
+  ui_->main->set_account_status_message(UiText(snap.status_message));
+  ui_->main->set_account_error_message(UiText(snap.error_message));
+
+  std::vector<ui::AccountDeviceItem> rows;
+  rows.reserve(snap.devices.size());
+  for (const auto& d : snap.devices) {
+    ui::AccountDeviceItem item;
+    item.device_id = UiText(d.device_id);
+    item.formatted_id = UiText(FormatPeerId(d.device_id.c_str()));
+    item.alias = UiText(d.alias);
+    item.hostname = UiText(d.hostname);
+    item.os = UiText(d.os);
+    item.group_name = UiText(d.group_name);
+    item.relation = UiText(d.relation);
+    item.has_password = d.has_password;
+    item.online = device_presence_cache_.IsOnline(d.device_id) ||
+                  d.online_recent ||
+                  (!local_id.empty() && d.device_id == local_id && signal_connected_);
+    item.is_local = (!local_id.empty() && d.device_id == local_id);
+    rows.push_back(std::move(item));
+  }
+  ui_->account_device_model->set_vector(std::move(rows));
 }
 
 void GuiApplication::SyncIncomingControllers() {
@@ -7918,6 +8081,9 @@ void GuiApplication::Cleanup() {
   }
 #endif
   ui_.reset();
+  if (account_manager_) {
+    account_manager_->Stop();
+  }
   if (update_checker_) {
     update_checker_->Stop();
   }

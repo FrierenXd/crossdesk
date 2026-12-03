@@ -16,19 +16,25 @@ import urllib.error
 import urllib.request
 
 
-DOWNLOAD_BASE = "https://downloads.crossdesk.cn/"
+DEFAULT_REPOSITORY = "FrierenXd/crossdesk"
 ARTIFACTS = {
     "windows-x64": ("win-x64", "exe"),
     "windows-x64-portable": ("win-x64-portable", "zip"),
     "macos-x64": ("macos-x64", "pkg"),
     "macos-arm64": ("macos-arm64", "pkg"),
     "linux-amd64": ("linux-amd64", "deb"),
+    "linux-amd64-rpm": ("linux-amd64", "el9.rpm"),
     "linux-arm64": ("linux-arm64", "deb"),
     "linux-amd64-virtual-desktop-xfce": ("virtual-desktop-xfce-linux-amd64", "deb"),
     "linux-arm64-virtual-desktop-xfce": ("virtual-desktop-xfce-linux-arm64", "deb"),
     "ios-arm64": ("ios-arm64-unsigned", "zip"),
     "android-arm64": ("android-arm64(?:-unsigned)?", "apk"),
 }
+
+
+def download_base_for(repo, tag):
+    return f"https://github.com/{repo}/releases/download/{tag}/"
+
 
 def sign_update(payload, private_key, expected_public_key):
     """Sign exact UTF-8 JSON bytes using a PEM Ed25519 key, never shell text."""
@@ -99,15 +105,19 @@ def release_order(metadata):
     return numbers + (0,) * (4 - len(numbers)) + (patch,)
 
 
-def artifact_downloads(directory):
+def artifact_downloads(directory, tag=None, repo=None):
     downloads = {}
+    repo = repo or os.environ.get("GITHUB_REPOSITORY") or DEFAULT_REPOSITORY
     private_key = os.environ.get("CROSSDESK_UPDATE_PRIVATE_KEY", "")
     public_key = os.environ.get("CROSSDESK_UPDATE_PUBLIC_KEY", "")
     for path in sorted(Path(directory).iterdir()):
         if not path.is_file():
             continue
         for key, (prefix, extension) in ARTIFACTS.items():
-            match = re.fullmatch(rf"crossdesk-{prefix}-v([0-9][0-9.\-]*)\.{extension}", path.name)
+            match = re.fullmatch(
+                rf"crossdesk-{prefix}-v([0-9][0-9.\-]*)\.{re.escape(extension)}",
+                path.name,
+            )
             if not match:
                 continue
             metadata = version_info(match[1])
@@ -119,7 +129,9 @@ def artifact_downloads(directory):
                 # Older releases may retain their unsigned APK after adding a signed one.
                 if "-unsigned-" in path.name:
                     continue
-            downloads[key] = {"url": DOWNLOAD_BASE + path.name, "filename": path.name,
+            asset_tag = tag or f"v{metadata['version']}"
+            url = download_base_for(repo, asset_tag) + path.name
+            downloads[key] = {"url": url, "filename": path.name,
                               "version": metadata["version"], "releaseDate": metadata["releaseDate"]}
             with path.open("rb") as artifact:
                 hasher = hashlib.sha256()
@@ -127,10 +139,11 @@ def artifact_downloads(directory):
                     hasher.update(chunk)
                 digest = hasher.hexdigest()
             downloads[key].update(size=path.stat().st_size, sha256=digest)
-            if private_key and key.startswith(("windows-", "macos-", "linux-")) and "portable" not in key:
+            if (private_key and key.startswith(("windows-", "macos-", "linux-"))
+                    and "portable" not in key and not key.endswith("-rpm")):
                 payload = json.dumps({
                     "schema": 1, "platform": key, "version": metadata["version"],
-                    "url": DOWNLOAD_BASE + path.name, "filename": path.name,
+                    "url": url, "filename": path.name,
                     "size": path.stat().st_size, "sha256": digest,
                 }, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
                 downloads[key]["update"] = sign_update(payload, private_key, public_key)
@@ -143,7 +156,11 @@ def artifact_downloads(directory):
 def verify_downloads(downloads):
     """Check that the public download URLs serve the staged files' full sizes."""
     for download in downloads.values():
-        request = urllib.request.Request(download["url"], method="HEAD")
+        request = urllib.request.Request(
+            download["url"],
+            method="HEAD",
+            headers={"User-Agent": "crossdesk-release-verifier"},
+        )
         for attempt in range(3):
             try:
                 with urllib.request.urlopen(request, timeout=20) as response:
@@ -214,6 +231,8 @@ def main():
     parser.add_argument("--current", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--artifacts", required=True, type=Path)
+    parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY") or DEFAULT_REPOSITORY,
+                        help="GitHub owner/repo hosting release assets")
     parser.add_argument("--verify-downloads", action="store_true",
                         help="Check public download availability and file sizes before writing the manifest")
     parser.add_argument("--tag")
@@ -234,7 +253,7 @@ def main():
         published_date = None
     current_text = args.current.read_text()
     current = json.loads(current_text)
-    downloads = artifact_downloads(args.artifacts)
+    downloads = artifact_downloads(args.artifacts, tag=tag, repo=args.repo)
     result = merge_release(current, tag, name, notes, downloads, published_date)
     if args.verify_downloads:
         verify_downloads(downloads)

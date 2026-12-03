@@ -12,7 +12,7 @@ import javax.net.ssl.HttpsURLConnection;
 /** One check per desktop session. State and completion callbacks run on main. */
 final class RemoteVersionCheck {
     static final String NOTICE = "被控端版本过低，请升级到最新版本。";
-    static final String RELEASE_URL = "https://version.crossdesk.cn/version.json";
+    static final String RELEASE_URL = "https://github.com/FrierenXd/crossdesk/releases/latest/download/version.json";
     interface Cancellation { void cancel(); }
     interface Fetcher { Cancellation fetch(Consumer<byte[]> completion); }
 
@@ -92,7 +92,7 @@ final class RemoteVersionCheck {
                 opened.setConnectTimeout(5000);
                 opened.setReadTimeout(10000);
                 opened.setUseCaches(false);
-                opened.setInstanceFollowRedirects(false);
+                opened.setInstanceFollowRedirects(true);
                 if (opened.getResponseCode() == 200 && opened.getContentLengthLong() <= MAX_BYTES) {
                     try (InputStream input = opened.getInputStream();
                          ByteArrayOutputStream output = new ByteArrayOutputStream()) {

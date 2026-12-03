@@ -22,7 +22,10 @@
 namespace crossdesk::updater {
 namespace {
 constexpr std::uint64_t kMaxPackageSize = 2ULL * 1024 * 1024 * 1024;
-constexpr const char* kDownloadOrigin = "https://downloads.crossdesk.cn";
+constexpr const char* kDownloadPrefix =
+    "https://github.com/FrierenXd/crossdesk/releases/download/";
+constexpr const char* kReleasesFallbackUrl =
+    "https://github.com/FrierenXd/crossdesk/releases";
 
 std::string Hex(const unsigned char* data, std::size_t length) {
   constexpr char digits[] = "0123456789abcdef";
@@ -63,6 +66,40 @@ std::string ExpectedFilename(const std::string& platform, const std::string& ver
   }
   throw std::runtime_error("Unsupported update platform");
 }
+
+std::string ExpectedDownloadUrl(const std::string& platform, const std::string& version) {
+  return std::string(kDownloadPrefix) + "v" + version + "/" + ExpectedFilename(platform, version);
+}
+
+bool IsTrustedGitHubHost(const std::string& host) {
+  if (host == "github.com") return true;
+  constexpr const char* kGitHubSuffix = ".github.com";
+  constexpr const char* kUserContentSuffix = ".githubusercontent.com";
+  auto ends_with = [&](const char* suffix) {
+    const std::size_t len = std::char_traits<char>::length(suffix);
+    return host.size() > len && host.compare(host.size() - len, len, suffix) == 0;
+  };
+  return ends_with(kGitHubSuffix) || ends_with(kUserContentSuffix);
+}
+
+void SplitHttpsUrl(const std::string& url, std::string& origin, std::string& host,
+                   std::string& target) {
+  constexpr const char* kScheme = "https://";
+  if (url.rfind(kScheme, 0) != 0) throw std::runtime_error("Update URL must use HTTPS");
+  const auto host_start = std::char_traits<char>::length(kScheme);
+  const auto path_pos = url.find('/', host_start);
+  if (path_pos == std::string::npos || path_pos == host_start)
+    throw std::runtime_error("Invalid update URL");
+  host = url.substr(host_start, path_pos - host_start);
+  if (!IsTrustedGitHubHost(host))
+    throw std::runtime_error("Untrusted update download host");
+  origin = url.substr(0, path_pos);
+  target = url.substr(path_pos);
+}
+
+bool IsRedirectStatus(int status) {
+  return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+}
 }  // namespace
 
 std::string PublicKey() { return CROSSDESK_UPDATE_PUBLIC_KEY; }
@@ -100,7 +137,7 @@ Artifact VerifyEnvelope(const std::string& envelope, const std::string& public_k
     throw std::runtime_error("Update platform/version does not match this installation");
   if (!artifact.size || artifact.size > kMaxPackageSize ||
       artifact.filename != ExpectedFilename(platform, artifact.version) ||
-      artifact.url != std::string(kDownloadOrigin) + "/" + artifact.filename)
+      artifact.url != ExpectedDownloadUrl(platform, artifact.version))
     throw std::runtime_error("Invalid update package metadata");
   Unhex(artifact.sha256, 32);
   return artifact;
@@ -143,11 +180,11 @@ std::string DownloadUrl(const std::string& manifest, const std::string& platform
   try {
     const auto download = nlohmann::json::parse(manifest).at("downloads").at(platform);
     const auto filename = ExpectedFilename(platform, version);
-    const auto url = std::string(kDownloadOrigin) + "/" + filename;
+    const auto url = ExpectedDownloadUrl(platform, version);
     if (download.at("version") == version && download.at("filename") == filename &&
         download.at("url") == url) return url;
   } catch (const std::exception&) {}
-  return "https://crossdesk.cn";
+  return kReleasesFallbackUrl;
 }
 
 std::string SignedDownload(const std::string& manifest, const std::string& platform) {
@@ -186,33 +223,61 @@ void VerifyPackage(const fs::path& file, const Artifact& artifact) {
 
 void DownloadPackage(const Artifact& artifact, const fs::path& destination,
                      std::atomic<int>& progress, const std::atomic<bool>& cancel) {
-  httplib::Client client(kDownloadOrigin);
-  client.set_connection_timeout(10);
-  client.set_read_timeout(30);
-  client.set_write_timeout(10);
-  client.set_max_timeout(30 * 60 * 1000);
-  client.set_follow_location(false);
-#if defined(__linux__)
-  for (const char* bundle : {"/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt"}) {
-    if (fs::exists(bundle)) { client.set_ca_cert_path(bundle); break; }
-  }
-#endif
   std::ofstream file(destination, std::ios::binary | std::ios::trunc);
   if (!file) throw std::runtime_error("Cannot create update download");
   std::uint64_t received = 0;
-  const auto response = client.Get(("/" + artifact.filename).c_str(),
-      [&](const httplib::Response& headers) {
-        return headers.status == 200 && !cancel.load();
-      },
-      [&](const char* data, std::size_t length) {
-        if (cancel.load() || length > artifact.size - received) return false;
-        file.write(data, static_cast<std::streamsize>(length));
-        received += length;
-        progress.store(static_cast<int>(received * 100 / artifact.size));
-        return static_cast<bool>(file);
-      });
+  std::string current_url = artifact.url;
+  int final_status = 0;
+  for (int hop = 0; hop < 5; ++hop) {
+    std::string origin;
+    std::string host;
+    std::string target;
+    SplitHttpsUrl(current_url, origin, host, target);
+
+    httplib::Client client(origin);
+    client.set_connection_timeout(10);
+    client.set_read_timeout(30);
+    client.set_write_timeout(10);
+    client.set_max_timeout(30 * 60 * 1000);
+    client.set_follow_location(false);
+#if defined(__linux__)
+    for (const char* bundle : {
+             "/etc/ssl/certs/ca-certificates.crt",
+             "/etc/pki/tls/certs/ca-bundle.crt",
+             "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem"}) {
+      if (fs::exists(bundle)) { client.set_ca_cert_path(bundle); break; }
+    }
+#endif
+    int status = 0;
+    const auto response = client.Get(target.c_str(),
+        [&](const httplib::Response& headers) {
+          status = headers.status;
+          if (cancel.load()) return false;
+          return status == 200 || IsRedirectStatus(status);
+        },
+        [&](const char* data, std::size_t length) {
+          if (cancel.load()) return false;
+          if (status != 200) return true;
+          if (length > artifact.size - received) return false;
+          file.write(data, static_cast<std::streamsize>(length));
+          received += length;
+          progress.store(static_cast<int>(received * 100 / artifact.size));
+          return static_cast<bool>(file);
+        });
+    if (!response) {
+      file.close();
+      throw std::runtime_error(cancel.load() ? "Update cancelled" : "Update download failed");
+    }
+    final_status = response->status;
+    if (IsRedirectStatus(final_status) && response->has_header("Location")) {
+      const std::string location = response->get_header_value("Location");
+      current_url = (!location.empty() && location[0] == '/') ? (origin + location) : location;
+      continue;
+    }
+    break;
+  }
   file.close();
-  if (!response || response->status != 200 || !file || received != artifact.size || cancel.load())
+  if (final_status != 200 || !file || received != artifact.size || cancel.load())
     throw std::runtime_error(cancel.load() ? "Update cancelled" : "Update download failed");
   VerifyPackage(destination, artifact);
 }

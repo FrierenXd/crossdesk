@@ -1,8 +1,8 @@
 import { SurfaceSeparator, FlatSurface, UiSurface } from "ui_surface.slint";
 import { TrustedDevicesDialog, TrustedDeviceEntry, TrustStrings } from "trusted_devices.slint";
+import { AccountPanelDialog, AccountDeviceItem } from "account_panel.slint";
 import { ControllerEntry, ServerPanel, ServerStrings } from "server_window.slint";
 import { LanStrings } from "lan_strings.slint";
-import { SpecialSponsorStrip, SponsorDirectory } from "sponsor_strip.slint";
 import { AboutPanel, AboutPage, AboutComponent, AboutStrings, AboutNavigationRow, AboutNavigationGroup, AboutRowSeparator } from "about_panel.slint";
 import { FeedbackPanel, FeedbackStrings } from "feedback_panel.slint";
 import { UiRadius } from "ui_radius.slint";
@@ -50,7 +50,6 @@ export enum HostPresence { unused, checking, offline, online }
 export enum AutostartStatus { checking, enabled, disabled, unsupported, failed }
 enum CopyFeedback { idle, success, failed }
 enum CopyTarget { address, password }
-enum SponsorPlatform { afdian, kofi, github }
 
 component ModeSwitch inherits WorkbenchButton {
     in property <bool> checked;
@@ -239,49 +238,6 @@ export global UiStrings {
     in-out property <string> self-hosted-settings: "Self-hosted server settings";
     in-out property <string> access-website: "Website: ";
     in-out property <string> release-date-label: "Release Date: ";
-}
-
-// Keep sponsor labels, order, and sizing consistent across dialogs.
-component SponsorshipSection inherits VerticalLayout {
-    in property <bool> show-title: true;
-    callback open-afdian;
-    callback open-kofi;
-    callback open-github;
-    vertical-stretch: 0;
-    spacing: 10px;
-    if root.show-title: Text {
-        text: UiStrings.sponsorship-title;
-        color: WorkbenchStyle.text; font-size: 12px; font-weight: 600;
-        wrap: word-wrap;
-    }
-    HorizontalLayout {
-        spacing: 8px;
-        for platform in (GalleryStrings.language == 0
-            ? [SponsorPlatform.afdian, SponsorPlatform.kofi, SponsorPlatform.github]
-            : [SponsorPlatform.kofi, SponsorPlatform.github, SponsorPlatform.afdian]): Rectangle {
-            // Size to the label, icon, and padding, then share extra row space.
-            min-width: sponsor-label-metrics.preferred-width + 56px;
-            preferred-width: self.min-width;
-            horizontal-stretch: 1;
-            height: 32px;
-            SettingsButton {
-                width: parent.width; height: parent.height;
-                icon: platform == SponsorPlatform.afdian ? @image-url("icons/sponsors/afdian.png")
-                    : platform == SponsorPlatform.kofi ? @image-url("icons/sponsors/kofi.png")
-                    : @image-url("icons/sponsors/github.svg");
-                text: platform == SponsorPlatform.afdian ? UiStrings.sponsor-via-afdian
-                    : platform == SponsorPlatform.kofi ? "Ko-fi" : "GitHub Sponsors";
-                sponsor-label-metrics := Text {
-                    visible: false; text: parent.text; font-size: 12px;
-                }
-                clicked => {
-                    if platform == SponsorPlatform.afdian { root.open-afdian(); }
-                    else if platform == SponsorPlatform.kofi { root.open-kofi(); }
-                    else { root.open-github(); }
-                }
-            }
-        }
-    }
 }
 
 // Prompt copy in modal dialogs sits slightly low in the legacy ImGui layout.
@@ -949,6 +905,27 @@ export component MainWindow inherits Window {
     in property <string> trust-copy-notice;
     in-out property <string> trust-pairing-input;
     callback trust-action(string, string, string);
+    in-out property <bool> account-panel-open: false;
+    in property <bool> account-logged-in: false;
+    in property <bool> account-busy: false;
+    in property <string> account-username;
+    in property <string> account-display-name;
+    in property <string> account-role;
+    in property <bool> account-auto-bind-local: true;
+    in property <bool> account-local-bound: false;
+    in-out property <string> account-api-base-url: "https://uu.chengyifei.top:8443/account/api/v1";
+    in property <[AccountDeviceItem]> account-devices;
+    in property <string> account-status-message;
+    in property <string> account-error-message;
+    callback account-open-panel();
+    callback account-login(string, string, string);
+    callback account-register(string, string, string, string, string);
+    callback account-logout();
+    callback account-refresh-devices();
+    callback account-toggle-auto-bind(bool, bool);
+    callback account-connect-device(string);
+    callback account-save-device(bool, string, string, string, string);
+    callback account-delete-device(string);
     in-out property <string> file-save-path: "";
     in property <bool> receive-folder-pending: false;
     in-out property <string> server-host: "";
@@ -977,10 +954,6 @@ export component MainWindow inherits Window {
     callback open-manual-download;
     callback confirm-update;
     callback cancel-update;
-    callback open-website;
-    callback open-afdian-sponsor;
-    callback open-github-sponsor;
-    callback open-kofi-sponsor;
     callback dismiss-release-welcome;
     callback check-for-updates;
     callback signal-reconnect-requested(bool);
@@ -1441,6 +1414,10 @@ export component MainWindow inherits Window {
         focus-sink := FocusScope {
             x: 0px; y: 0px; width: 0px; height: 0px;
             key-pressed(event) => {
+                if root.account-panel-open {
+                    if event.text == Key.Escape { root.account-panel-open = false; }
+                    return accept;
+                }
                 if root.feedback-open {
                     if event.text == Key.Escape { root.feedback-open = false; }
                     return accept;
@@ -1519,6 +1496,42 @@ export component MainWindow inherits Window {
             text: GalleryStrings.texts[54];
             z: 8;
             clicked => { root.open-gallery(); }
+        }
+        account-button := WorkbenchButton {
+            visible: !root.gallery-mode;
+            x: open-gallery-button.x + open-gallery-button.width + 8px;
+            y: open-gallery-button.y;
+            width: min(210px, account-button-content.preferred-width); height: 28px;
+            normal-background: root.account-logged-in ? #eef4ff : white;
+            hover-background: root.account-logged-in ? #e1ecff : WorkbenchStyle.hover-surface;
+            normal-outline-color: root.account-logged-in ? #b9d0fa : UiSurface.edge;
+            text-color: root.account-logged-in ? #1e40af : WorkbenchStyle.text;
+            z: 8;
+            clicked => {
+                root.menu-open = false;
+                root.account-panel-open = true;
+                root.account-open-panel();
+            }
+            account-button-content := HorizontalLayout {
+                alignment: center; padding-left: 10px; padding-right: 10px; spacing: 6px;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 7px; height: 7px; border-radius: 3.5px;
+                        background: root.account-logged-in ? #16a34a : #94a3b8;
+                    }
+                }
+                Text {
+                    text: root.account-logged-in
+                        ? ((root.account-display-name != "" ? root.account-display-name : root.account-username)
+                            + " · 设备(" + root.account-devices.length + ")")
+                        : "账号登录";
+                    font-size: 12px; font-weight: 500;
+                    color: account-button.text-color;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+            }
         }
         controlled-button := WorkbenchButton {
             visible: !root.gallery-mode && root.controllers.length > 0;
@@ -3662,6 +3675,31 @@ export component MainWindow inherits Window {
         action(action, id, key) => { root.trust-action(action, id, key); }
     }
 
+    if root.account-panel-open: AccountPanelDialog {
+        z: 52;
+        logged-in: root.account-logged-in;
+        busy: root.account-busy;
+        username: root.account-username;
+        display-name: root.account-display-name;
+        role: root.account-role;
+        auto-bind-local: root.account-auto-bind-local;
+        local-bound: root.account-local-bound;
+        local-device-id: root.local-id;
+        api-base-url <=> root.account-api-base-url;
+        devices: root.account-devices;
+        status-message: root.account-status-message;
+        error-message: root.account-error-message;
+        close => { root.account-panel-open = false; }
+        login(u, p, base) => { root.account-login(u, p, base); }
+        register(u, p, d, inv, base) => { root.account-register(u, p, d, inv, base); }
+        logout => { root.account-logout(); }
+        refresh-devices => { root.account-refresh-devices(); }
+        toggle-auto-bind(enabled, force) => { root.account-toggle-auto-bind(enabled, force); }
+        connect-device(id) => { root.account-connect-device(id); }
+        save-device(is-edit, id, alias, group, pwd) => { root.account-save-device(is-edit, id, alias, group, pwd); }
+        delete-device(id) => { root.account-delete-device(id); }
+    }
+
     if root.self-host-settings-open: Rectangle {
         background: #15223835;
         z: 49;
@@ -3749,15 +3787,6 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                }
-                if SponsorDirectory.special.length > 0: SpecialSponsorStrip {
-                    active: root.window-active;
-                    open-link(url) => { root.open-about-link(url); }
-                }
-                SponsorshipSection {
-                    open-afdian => { root.open-afdian-sponsor(); }
-                    open-kofi => { root.open-kofi-sponsor(); }
-                    open-github => { root.open-github-sponsor(); }
                 }
                 HorizontalLayout {
                     alignment: end;
@@ -3885,15 +3914,6 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    if SponsorDirectory.special.length > 0: SpecialSponsorStrip {
-                        active: root.window-active;
-                        open-link(url) => { root.open-about-link(url); }
-                    }
-                    SponsorshipSection {
-                        open-afdian => { root.open-afdian-sponsor(); }
-                        open-kofi => { root.open-kofi-sponsor(); }
-                        open-github => { root.open-github-sponsor(); }
-                    }
                     VerticalLayout {
                         spacing: 5px;
                         Text { text: UiStrings.copyright; color: WorkbenchStyle.muted; font-size: 11px; wrap: word-wrap; }
@@ -3995,19 +4015,6 @@ export component MainWindow inherits Window {
                             vertical-alignment: center;
                         }
                         Rectangle { horizontal-stretch: 1; }
-                        Rectangle {
-                            width: update-website-label.preferred-width;
-                            accessible-role: button;
-                            accessible-label: update-website-label.text;
-                            accessible-action-default => { root.open-website(); }
-                            update-website-label := Text {
-                                text: UiStrings.access-website + "https://crossdesk.cn";
-                                color: website-touch.has-hover ? #254cc0 : WorkbenchStyle.accent;
-                                font-size: 13px;
-                                vertical-alignment: center;
-                            }
-                            website-touch := TouchArea { mouse-cursor: pointer; clicked => { root.open-website(); } }
-                        }
                     }
                 }
 
@@ -4060,12 +4067,6 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                }
-
-                SponsorshipSection {
-                    open-afdian => { root.open-afdian-sponsor(); }
-                    open-kofi => { root.open-kofi-sponsor(); }
-                    open-github => { root.open-github-sponsor(); }
                 }
 
                 VerticalLayout {

@@ -21,22 +21,23 @@ class ManifestTest(unittest.TestCase):
         self.current = {
             "version": "1.6.0-20260930", "latest_version": "1.6.0-20260930",
             "releaseDate": "2026-09-30", "releaseNotes": "Desktop notes", "patch": 0,
-            "downloads": {"windows-x64": {"url": "https://downloads.crossdesk.cn/existing.exe"}},
+            "downloads": {"windows-x64": {"url": "https://github.com/FrierenXd/crossdesk/releases/download/v1.6.0-20260930/existing.exe"}},
             "custom": {"keep": True},
         }
 
-    def files(self, *names):
+    def files(self, *names, tag=None):
         for path in self.artifacts.iterdir():
             path.unlink()
         for name in names:
             (self.artifacts / name).write_bytes(b"release fixture")
-        return manifest.artifact_downloads(self.artifacts)
+        return manifest.artifact_downloads(self.artifacts, tag=tag, repo="FrierenXd/crossdesk")
 
     def merge(self, tag, downloads, current=None):
         return manifest.merge_release(current or self.current, tag, tag, "Release notes", downloads)
 
     def test_mobile_preserves_desktop_metadata_and_downloads(self):
-        downloads = self.files("crossdesk-android-arm64-unsigned-v1.6.0-20261002.apk")
+        downloads = self.files("crossdesk-android-arm64-unsigned-v1.6.0-20261002.apk",
+                               tag="android-v1.6.0-20261002")
         original = copy.deepcopy(self.current)
         result = self.merge("android-v1.6.0-20261002", downloads)
         for key, value in original.items():
@@ -44,7 +45,7 @@ class ManifestTest(unittest.TestCase):
                 self.assertEqual(result[key], value)
         self.assertEqual(result["downloads"]["windows-x64"], original["downloads"]["windows-x64"])
         self.assertEqual(result["downloads"]["android-arm64"]["url"],
-                         "https://downloads.crossdesk.cn/crossdesk-android-arm64-unsigned-v1.6.0-20261002.apk")
+                         "https://github.com/FrierenXd/crossdesk/releases/download/android-v1.6.0-20261002/crossdesk-android-arm64-unsigned-v1.6.0-20261002.apk")
         self.assertEqual(result["downloads"]["android-arm64"]["version"], "1.6.0-20261002")
         self.assertEqual(result["downloads"]["android-arm64"]["releaseDate"], "2026-10-02")
         self.assertNotIn("platforms", result)
@@ -94,12 +95,14 @@ class ManifestTest(unittest.TestCase):
                 self.merge(tag, downloads)
 
     def test_signed_android_release_updates_existing_unsigned_download(self):
-        unsigned = self.files("crossdesk-android-arm64-unsigned-v1.6.0-20261002.apk")
+        unsigned = self.files("crossdesk-android-arm64-unsigned-v1.6.0-20261002.apk",
+                              tag="android-v1.6.0-20261002")
         current = self.merge("android-v1.6.0-20261002", unsigned)
-        signed = self.files("crossdesk-android-arm64-v1.6.0-20261002.apk")
+        signed = self.files("crossdesk-android-arm64-v1.6.0-20261002.apk",
+                            tag="android-v1.6.0-20261002")
         result = self.merge("android-v1.6.0-20261002", signed, current)
         self.assertEqual(result["downloads"]["android-arm64"]["url"],
-                         "https://downloads.crossdesk.cn/crossdesk-android-arm64-v1.6.0-20261002.apk")
+                         "https://github.com/FrierenXd/crossdesk/releases/download/android-v1.6.0-20261002/crossdesk-android-arm64-v1.6.0-20261002.apk")
         self.assertEqual(result["version"], self.current["version"])
         self.assertEqual(result["downloads"]["windows-x64"], self.current["downloads"]["windows-x64"])
         self.assertNotIn("platforms", result)
@@ -147,7 +150,24 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(result["releaseNotes"], notes)
         self.assertEqual(result["releaseName"], "Desktop release")
         self.assertEqual(result["tagName"], "v1.6.1-20261002")
+        self.assertEqual(
+            result["downloads"]["windows-x64"]["url"],
+            "https://github.com/FrierenXd/crossdesk/releases/download/v1.6.1-20261002/crossdesk-win-x64-v1.6.1-20261002.exe",
+        )
         self.assertNotIn("platforms", result)
+
+    def test_el9_rpm_artifact_is_recorded_with_github_release_url(self):
+        downloads = self.files(
+            "crossdesk-linux-amd64-v1.6.1-20261002.deb",
+            "crossdesk-linux-amd64-v1.6.1-20261002.el9.rpm",
+            tag="v1.6.1-20261002",
+        )
+        result = self.merge("v1.6.1-20261002", downloads)
+        self.assertEqual(
+            result["downloads"]["linux-amd64-rpm"]["url"],
+            "https://github.com/FrierenXd/crossdesk/releases/download/v1.6.1-20261002/crossdesk-linux-amd64-v1.6.1-20261002.el9.rpm",
+        )
+        self.assertNotIn("update", result["downloads"]["linux-amd64-rpm"])
 
 
 if __name__ == "__main__":

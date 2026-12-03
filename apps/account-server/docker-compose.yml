@@ -1,0 +1,18 @@
+services:
+  crossdesk_account:
+    build:
+      context: .
+      dockerfile: Dockerfile.prebuilt
+    image: crossdesk-account:local
+    container_name: crossdesk_account
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./data:/data
+    networks:
+      - crossdesk_internal
+
+networks:
+  crossdesk_internal:
+    external: true

@@ -1,0 +1,236 @@
+package api_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/FrierenXd/crossdesk/apps/account-server/internal/api"
+	"github.com/FrierenXd/crossdesk/apps/account-server/internal/config"
+	"github.com/FrierenXd/crossdesk/apps/account-server/internal/crypto"
+	"github.com/FrierenXd/crossdesk/apps/account-server/internal/store"
+)
+
+func newTestEnv(t *testing.T) (*api.Server, *store.Store) {
+	t.Helper()
+	cfg := &config.Config{
+		ListenAddr:      ":0",
+		DBPath:          ":memory:",
+		AppSecretKey:    "unit-test-master-secret-key-0123456789",
+		AccessTokenTTL:  time.Hour,
+		RefreshTokenTTL: 24 * time.Hour,
+	}
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	hash, err := crypto.HashPassword("admin123456")
+	if err != nil {
+		t.Fatalf("hash: %v", err)
+	}
+	if _, err := st.CreateUser(context.Background(), "admin", "Admin", hash, "admin"); err != nil {
+		t.Fatalf("create admin: %v", err)
+	}
+	cm := crypto.NewManager(cfg.AppSecretKey)
+	return api.NewServer(cfg, st, cm), st
+}
+
+func doJSON(t *testing.T, handler http.Handler, method, path, token string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	var buf bytes.Buffer
+	if body != nil {
+		if err := json.NewEncoder(&buf).Encode(body); err != nil {
+			t.Fatalf("encode: %v", err)
+		}
+	}
+	req := httptest.NewRequest(method, path, &buf)
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestAuthInviteAndDeviceWorkflow(t *testing.T) {
+	srv, _ := newTestEnv(t)
+	h := srv.Handler()
+
+	// 1. Health check
+	rec := doJSON(t, h, "GET", "/api/v1/health", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("health status = %d", rec.Code)
+	}
+
+	// 2. Public registration without invite must be rejected
+	rec = doJSON(t, h, "POST", "/api/v1/auth/register", "", map[string]any{
+		"username": "alice",
+		"password": "password123",
+	})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for missing invite, got %d", rec.Code)
+	}
+
+	// 3. Admin login
+	rec = doJSON(t, h, "POST", "/api/v1/auth/login", "", map[string]any{
+		"username": "admin",
+		"password": "admin123456",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin login failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var adminLogin struct {
+		AccessToken  string `json:"access_token"`
+		RefreshToken string `json:"refresh_token"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &adminLogin)
+	if adminLogin.AccessToken == "" || adminLogin.RefreshToken == "" {
+		t.Fatalf("empty tokens")
+	}
+
+	// 4. Admin creates a 1-use invite code
+	rec = doJSON(t, h, "POST", "/api/v1/admin/invites", adminLogin.AccessToken, map[string]any{
+		"note":     "for alice",
+		"max_uses": 1,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create invite failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var invResp struct {
+		Invite struct {
+			Code string `json:"code"`
+		} `json:"invite"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &invResp)
+
+	// 5. Alice registers with invite code
+	rec = doJSON(t, h, "POST", "/api/v1/auth/register", "", map[string]any{
+		"username":     "alice",
+		"display_name": "Alice",
+		"password":     "alice123456",
+		"invite_code":  invResp.Invite.Code,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("alice register failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var aliceLogin struct {
+		AccessToken  string `json:"access_token"`
+		RefreshToken string `json:"refresh_token"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &aliceLogin)
+
+	// 6. Reusing exhausted invite must fail
+	rec = doJSON(t, h, "POST", "/api/v1/auth/register", "", map[string]any{
+		"username":    "bob",
+		"password":    "bob123456",
+		"invite_code": invResp.Invite.Code,
+	})
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for exhausted invite, got %d", rec.Code)
+	}
+
+	// 7. Alice binds her office PC (with spaces in ID, normalized by server)
+	rec = doJSON(t, h, "POST", "/api/v1/devices/bind", aliceLogin.AccessToken, map[string]any{
+		"device_id":       "123 456 789",
+		"alias":           "Office PC",
+		"hostname":        "DESKTOP-ALICE",
+		"os":              "windows",
+		"group_name":      "Work",
+		"access_password": "secret-host-password",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("bind failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 8. Admin trying to bind same owned host without force gets 409
+	rec = doJSON(t, h, "POST", "/api/v1/devices/bind", adminLogin.AccessToken, map[string]any{
+		"device_id": "123456789",
+		"alias":     "Hijack Attempt",
+	})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 conflict for owned host, got %d", rec.Code)
+	}
+
+	// 9. Alice manually adds another host (saved)
+	rec = doJSON(t, h, "POST", "/api/v1/devices", aliceLogin.AccessToken, map[string]any{
+		"device_id":       "987654321",
+		"alias":           "Home NAS",
+		"group_name":      "Home",
+		"access_password": "nas-password",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("add device failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 10. List devices must NOT leak plaintext passwords
+	rec = doJSON(t, h, "GET", "/api/v1/devices", aliceLogin.AccessToken, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list devices failed: %d", rec.Code)
+	}
+	if bytes.Contains(rec.Body.Bytes(), []byte("secret-host-password")) {
+		t.Fatalf("list devices leaked plaintext password")
+	}
+
+	// 11. Fetch connect-credential returns decrypted password
+	rec = doJSON(t, h, "POST", "/api/v1/devices/123456789/connect-credential", aliceLogin.AccessToken, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("connect-credential failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var cred struct {
+		DeviceID       string `json:"device_id"`
+		HasPassword    bool   `json:"has_password"`
+		AccessPassword string `json:"access_password"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &cred)
+	if !cred.HasPassword || cred.AccessPassword != "secret-host-password" {
+		t.Fatalf("unexpected connect credential: %+v", cred)
+	}
+
+	// 12. Heartbeat updates password when local host rotates password
+	rec = doJSON(t, h, "POST", "/api/v1/devices/123456789/heartbeat", aliceLogin.AccessToken, map[string]any{
+		"hostname":        "DESKTOP-ALICE",
+		"os":              "windows",
+		"access_password": "rotated-password",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("heartbeat failed: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, "POST", "/api/v1/devices/123456789/connect-credential", aliceLogin.AccessToken, nil)
+	_ = json.Unmarshal(rec.Body.Bytes(), &cred)
+	if cred.AccessPassword != "rotated-password" {
+		t.Fatalf("expected rotated password, got %q", cred.AccessPassword)
+	}
+
+	// 13. Non-admin cannot access admin endpoints
+	rec = doJSON(t, h, "GET", "/api/v1/admin/users", aliceLogin.AccessToken, nil)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-admin, got %d", rec.Code)
+	}
+
+	// 14. Refresh token rotation works and invalidates old refresh token
+	rec = doJSON(t, h, "POST", "/api/v1/auth/refresh", "", map[string]any{
+		"refresh_token": aliceLogin.RefreshToken,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("refresh failed: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, "POST", "/api/v1/auth/refresh", "", map[string]any{
+		"refresh_token": aliceLogin.RefreshToken,
+	})
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 reusing rotated refresh token, got %d", rec.Code)
+	}
+
+	// 15. Delete device
+	rec = doJSON(t, h, "DELETE", "/api/v1/devices/987654321", aliceLogin.AccessToken, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete device failed: %d", rec.Code)
+	}
+}

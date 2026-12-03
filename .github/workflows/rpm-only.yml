@@ -41,7 +41,8 @@ jobs:
       - name: Install packaging tools
         run: |
           dnf install -y --setopt=install_weak_deps=False \
-            ruby rubygems rpm-build gcc make redhat-rpm-config binutils tar gzip file
+            ruby ruby-devel rubygems rubygem-json rpm-build gcc make redhat-rpm-config \
+            binutils tar gzip xz zstd file
           gem install fpm --no-document
 
       - name: Probe runtime dependencies

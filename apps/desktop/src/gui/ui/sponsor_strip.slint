@@ -8,18 +8,7 @@ export struct Sponsor {
 }
 
 export global SponsorDirectory {
-    in-out property <[Sponsor]> special: [
-        {
-            name: "HuaLongAI 华龙算力",
-            logo: @image-url("icons/sponsors/hualongai.png"),
-            url: "https://crossdesk.hualong-ai.com/",
-        },
-        {
-            name: "ZhenAPI.AI 真API",
-            logo: @image-url("icons/sponsors/zhenapi.png"),
-            url: "https://zhenapi.ai/p/crossdesk",
-        },
-    ];
+    in-out property <[Sponsor]> special: [];
 }
 
 export component SpecialSponsorStrip inherits VerticalLayout {

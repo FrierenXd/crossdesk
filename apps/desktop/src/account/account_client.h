@@ -1,0 +1,73 @@
+#ifndef CROSSDESK_ACCOUNT_CLIENT_H_
+#define CROSSDESK_ACCOUNT_CLIENT_H_
+
+#include <string>
+#include <vector>
+
+#include "account_types.h"
+
+namespace crossdesk::account {
+
+class AccountClient {
+ public:
+  static ApiResult<AuthTokenPair> Login(const std::string& api_base,
+                                        const std::string& username,
+                                        const std::string& password,
+                                        const std::string& device_label);
+
+  static ApiResult<AuthTokenPair> RegisterWithInvite(
+      const std::string& api_base, const std::string& username,
+      const std::string& password, const std::string& display_name,
+      const std::string& invite_code, const std::string& device_label);
+
+  static ApiResult<AuthTokenPair> Refresh(const std::string& api_base,
+                                          const std::string& refresh_token,
+                                          const std::string& device_label);
+
+  static VoidResult Logout(const std::string& api_base,
+                           const std::string& refresh_token);
+
+  static ApiResult<UserInfo> GetMe(const std::string& api_base,
+                                   const std::string& access_token);
+
+  static ApiResult<std::vector<DeviceRecord>> ListDevices(
+      const std::string& api_base, const std::string& access_token);
+
+  static ApiResult<DeviceRecord> BindLocalDevice(
+      const std::string& api_base, const std::string& access_token,
+      const std::string& device_id, const std::string& alias,
+      const std::string& hostname, const std::string& os_name,
+      const std::string& group_name, const std::string& access_password,
+      bool force);
+
+  static ApiResult<DeviceRecord> AddSavedDevice(
+      const std::string& api_base, const std::string& access_token,
+      const std::string& device_id, const std::string& alias,
+      const std::string& group_name, const std::string& os_name,
+      const std::string& access_password);
+
+  static ApiResult<DeviceRecord> UpdateDevice(
+      const std::string& api_base, const std::string& access_token,
+      const std::string& device_id, const std::string& alias,
+      const std::string& group_name, const std::string& access_password,
+      bool clear_password);
+
+  static VoidResult DeleteDevice(const std::string& api_base,
+                                 const std::string& access_token,
+                                 const std::string& device_id);
+
+  static ApiResult<ConnectCredential> GetConnectCredential(
+      const std::string& api_base, const std::string& access_token,
+      const std::string& device_id);
+
+  static ApiResult<DeviceRecord> Heartbeat(const std::string& api_base,
+                                           const std::string& access_token,
+                                           const std::string& device_id,
+                                           const std::string& hostname,
+                                           const std::string& os_name,
+                                           const std::string& access_password);
+};
+
+}  // namespace crossdesk::account
+
+#endif  // CROSSDESK_ACCOUNT_CLIENT_H_

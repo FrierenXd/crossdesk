@@ -10,7 +10,7 @@ import sys
 from urllib.parse import quote
 
 REPO = Path(__file__).resolve().parents[3]
-REPOSITORY_URL = "https://github.com/kunkundi/crossdesk"
+REPOSITORY_URL = "https://github.com/FrierenXd/crossdesk"
 MINIRTC_URL = "https://github.com/kunkundi/minirtc"
 
 

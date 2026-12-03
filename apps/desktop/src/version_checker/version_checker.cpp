@@ -25,6 +25,11 @@ namespace crossdesk {
 
 namespace {
 
+constexpr const char* kVersionManifestUrl =
+    "https://github.com/FrierenXd/crossdesk/releases/latest/download/version.json";
+constexpr const char* kReleasesFallbackUrl =
+    "https://github.com/FrierenXd/crossdesk/releases";
+
 void LogHttpError(const httplib::Result& result) {
   LOG_WARN("Failed to fetch version.json: error={}, message={}",
            static_cast<int>(result.error()), httplib::to_string(result.error()));
@@ -104,24 +109,73 @@ void ConfigureLinuxCaCerts(httplib::Client* cli) {
 }
 #endif
 
+bool SplitHttpsUrl(const std::string& url, std::string& origin, std::string& path) {
+  constexpr const char* kScheme = "https://";
+  if (url.rfind(kScheme, 0) != 0) return false;
+  const auto host_start = std::char_traits<char>::length(kScheme);
+  const auto path_pos = url.find('/', host_start);
+  if (path_pos == std::string::npos) {
+    if (host_start >= url.size()) return false;
+    origin = url;
+    path = "/";
+    return true;
+  }
+  if (path_pos == host_start) return false;
+  origin = url.substr(0, path_pos);
+  path = url.substr(path_pos);
+  return true;
+}
+
+bool IsRedirectStatus(int status) {
+  return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+}
+
+std::optional<httplib::Result> FetchVersionManifest() {
+  std::string current_url = kVersionManifestUrl;
+  for (int hop = 0; hop < 5; ++hop) {
+    std::string origin;
+    std::string path;
+    if (!SplitHttpsUrl(current_url, origin, path)) {
+      LOG_WARN("Rejected non-HTTPS version.json URL: {}", current_url);
+      return std::nullopt;
+    }
+
+    httplib::Client cli(origin);
+    cli.set_connection_timeout(5);
+    cli.set_read_timeout(10);
+    cli.set_write_timeout(5);
+    cli.set_max_timeout(15000);
+    cli.set_follow_location(false);
+
+#if defined(CPPHTTPLIB_OPENSSL_SUPPORT) && defined(__linux__)
+    ConfigureLinuxCaCerts(&cli);
+#endif
+
+    auto res = cli.Get(path);
+    if (!res) return res;
+    if (IsRedirectStatus(res->status) && res->has_header("Location")) {
+      const std::string location = res->get_header_value("Location");
+      if (!location.empty() && location[0] == '/') {
+        current_url = origin + location;
+      } else {
+        current_url = location;
+      }
+      continue;
+    }
+    return res;
+  }
+  LOG_WARN("Too many redirects while fetching version.json");
+  return std::nullopt;
+}
+
 }  // namespace
 
 std::optional<VersionInfo> CheckUpdate() {
-  // Self-hosted build: no upstream version service. ".invalid" is reserved
-  // by RFC 2606, so the request fails immediately without leaving the host.
-  httplib::Client cli("https://version.invalid");
-
-  cli.set_connection_timeout(5);
-  cli.set_read_timeout(5);
-  cli.set_write_timeout(5);
-  cli.set_max_timeout(15000);
-  cli.set_follow_location(true);
-
-#if defined(CPPHTTPLIB_OPENSSL_SUPPORT) && defined(__linux__)
-  ConfigureLinuxCaCerts(&cli);
-#endif
-
-  auto res = cli.Get("/version.json");
+  auto maybe_res = FetchVersionManifest();
+  if (!maybe_res) {
+    return std::nullopt;
+  }
+  auto& res = *maybe_res;
   if (res) {
     if (res->status == 200) {
       try {
@@ -131,7 +185,7 @@ std::optional<VersionInfo> CheckUpdate() {
 #if defined(__OHOS__)
           // A Linux package cannot be installed by Harmony's package manager.
           // Until the manifest has a Harmony artifact, use the release website.
-          info->download_url = "https://crossdesk.cn";
+          info->download_url = kReleasesFallbackUrl;
 #elif defined(__linux__)
           std::string architecture;
 #if defined(__x86_64__)
@@ -157,7 +211,7 @@ std::optional<VersionInfo> CheckUpdate() {
           info->download_url = updater::DownloadUrl(manifest.dump(), platform, info->version);
 #endif
 #if !CROSSDESK_PORTABLE
-          if (updater::DownloadUrl(manifest.dump(), platform, info->version) != "https://crossdesk.cn")
+          if (updater::DownloadUrl(manifest.dump(), platform, info->version) != kReleasesFallbackUrl)
             info->update_envelope = updater::SignedDownload(manifest.dump(), platform);
 #endif
 #endif

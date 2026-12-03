@@ -25,6 +25,7 @@
 namespace crossdesk {
 
 class UpdateChecker;
+namespace account { class AccountManager; }
 namespace updater { class Controller; }
 
 // Slint application shell. GuiRuntime remains the owner of transport, media,
@@ -130,6 +131,7 @@ private:
   bool AcceptStreamInput(StreamView& view);
   void SyncIncomingControllers();
   void SyncTrustedDevices();
+  void SyncAccountUi();
   void SyncFileTransferNotifications();
   void SyncClipboardFileNotification();
   void OpenFileManager(const std::string& remote);
@@ -172,6 +174,7 @@ private:
 
   std::unique_ptr<SlintUi> ui_;
   std::unique_ptr<UpdateChecker> update_checker_;
+  std::unique_ptr<account::AccountManager> account_manager_;
 #if CROSSDESK_HAS_UPDATER
   std::unique_ptr<updater::Controller> updater_;
 #endif

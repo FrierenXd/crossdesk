@@ -2,7 +2,7 @@ name: 问题反馈 / Bug report
 description: 报告 CrossDesk 的错误或异常行为。Report a bug or unexpected behavior in CrossDesk.
 title: "[Bug] "
 labels: [bug]
-assignees: [kunkundi]
+assignees: [FrierenXd]
 body:
   - type: markdown
     attributes:

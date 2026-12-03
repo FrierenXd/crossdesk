@@ -13,7 +13,7 @@ const harness = require('../integrations/deepseek-harness/package.json');
 const platforms = require('../../cli/npm/platforms.json');
 const { compareVersions } = require('../../cli/scripts/release-npm.cjs');
 const registry = 'https://registry.npmjs.org/';
-const repository = 'kunkundi/crossdesk';
+const repository = 'FrierenXd/crossdesk';
 
 function releasePlan() {
   assert(['true', 'false'].includes(process.env.RELEASE_DRY_RUN), 'Set RELEASE_DRY_RUN=true or false explicitly.');

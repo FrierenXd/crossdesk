@@ -1,0 +1,628 @@
+import { SettingsDialog, SettingsButton } from "settings_controls.slint";
+import { WorkbenchStyle } from "workbench_controls.slint";
+import { ScrollView } from "std-widgets.slint";
+import { FlatSurface, UiSurface } from "ui_surface.slint";
+import { UiRadius } from "ui_radius.slint";
+import { RoundedLineEdit } from "rounded_line_edit.slint";
+import { ToggleSwitch } from "common.slint";
+
+export struct AccountDeviceItem {
+    device-id: string,
+    formatted-id: string,
+    alias: string,
+    hostname: string,
+    os: string,
+    group-name: string,
+    relation: string,
+    has-password: bool,
+    online: bool,
+    is-local: bool,
+}
+
+component AccountDeviceRow inherits FlatSurface {
+    in property <AccountDeviceItem> device;
+    in property <bool> busy: false;
+    callback connect(string);
+    callback edit(AccountDeviceItem);
+    callback remove(string);
+
+    height: row-content.preferred-height;
+    background: white;
+    outline-color: root.device.is-local ? #bfd4fb : UiSurface.edge;
+    border-radius: UiRadius.control;
+
+    row-content := VerticalLayout {
+        width: parent.width;
+        height: self.preferred-height;
+        padding: 12px;
+        spacing: 8px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: root.device.online ? #16a34a : #94a3b8;
+                }
+            }
+            VerticalLayout {
+                spacing: 2px;
+                horizontal-stretch: 1;
+                min-width: 0px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: root.device.alias != "" ? root.device.alias
+                            : (root.device.hostname != "" ? root.device.hostname : root.device.formatted-id);
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: WorkbenchStyle.text;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    if root.device.is-local: Rectangle {
+                        width: local-tag.preferred-width + 10px;
+                        height: 18px;
+                        border-radius: 9px;
+                        background: #e8f0ff;
+                        local-tag := Text {
+                            text: "本机";
+                            font-size: 10px;
+                            font-weight: 600;
+                            color: #1e40af;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    if root.device.group-name != "": Rectangle {
+                        width: group-tag.preferred-width + 10px;
+                        height: 18px;
+                        border-radius: 9px;
+                        background: #f1f5f9;
+                        group-tag := Text {
+                            text: root.device.group-name;
+                            font-size: 10px;
+                            color: #475569;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    if root.device.has-password: Rectangle {
+                        width: pwd-tag.preferred-width + 10px;
+                        height: 18px;
+                        border-radius: 9px;
+                        background: #dcfce7;
+                        pwd-tag := Text {
+                            text: "免密";
+                            font-size: 10px;
+                            font-weight: 600;
+                            color: #166534;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                Text {
+                    text: "ID: " + root.device.formatted-id
+                        + (root.device.relation == "owned" ? " · 归属绑定" : " · 手动添加")
+                        + (root.device.os != "" ? " · " + root.device.os : "")
+                        + (root.device.online ? " · 在线" : " · 离线");
+                    font-size: 11px;
+                    color: WorkbenchStyle.muted;
+                    overflow: elide;
+                }
+            }
+            if !root.device.is-local: SettingsButton {
+                width: max(76px, self.label-width);
+                height: 28px;
+                text-size: 11px;
+                primary: true;
+                enabled: !root.busy;
+                text: root.device.has-password ? "一键连接" : "连接";
+                clicked => { root.connect(root.device.device-id); }
+            }
+            SettingsButton {
+                width: max(52px, self.label-width);
+                height: 28px;
+                text-size: 11px;
+                quiet: true;
+                enabled: !root.busy;
+                text: "编辑";
+                clicked => { root.edit(root.device); }
+            }
+            SettingsButton {
+                width: max(52px, self.label-width);
+                height: 28px;
+                text-size: 11px;
+                quiet: true;
+                destructive: true;
+                enabled: !root.busy;
+                text: root.device.relation == "owned" ? "解绑" : "删除";
+                clicked => { root.remove(root.device.device-id); }
+            }
+        }
+    }
+}
+
+export component AccountPanelDialog inherits Rectangle {
+    in property <bool> logged-in: false;
+    in property <bool> busy: false;
+    in property <string> username;
+    in property <string> display-name;
+    in property <string> role;
+    in property <bool> auto-bind-local: true;
+    in property <bool> local-bound: false;
+    in property <string> local-device-id;
+    in-out property <string> api-base-url: "https://uu.chengyifei.top:8443/account/api/v1";
+    in property <[AccountDeviceItem]> devices;
+    in property <string> status-message;
+    in property <string> error-message;
+
+    private property <bool> register-mode: false;
+    private property <string> input-username: "";
+    private property <string> input-password: "";
+    private property <string> input-display-name: "";
+    private property <string> input-invite-code: "";
+
+    private property <bool> editor-open: false;
+    private property <bool> editor-is-edit: false;
+    private property <string> form-device-id: "";
+    private property <string> form-alias: "";
+    private property <string> form-group: "";
+    private property <string> form-password: "";
+
+    callback close();
+    callback login(string, string, string);
+    callback register(string, string, string, string, string);
+    callback logout();
+    callback refresh-devices();
+    callback toggle-auto-bind(bool, bool);
+    callback connect-device(string);
+    callback save-device(bool, string, string, string, string);
+    callback delete-device(string);
+
+    background: #15223835;
+    TouchArea { }
+    forward-focus: focus;
+    focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Escape { root.close(); return accept; }
+            return reject;
+        }
+    }
+
+    dialog := SettingsDialog {
+        private property <length> scrollbar-gutter: 22px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: min(580px, parent.width - 28px);
+        height: min(460px, parent.height - 28px);
+        min-width: 0px;
+        max-width: parent.width - 28px;
+        min-height: 0px;
+        max-height: parent.height - 28px;
+        title: root.logged-in ? "我的设备" : (root.register-mode ? "邀请码注册" : "账号登录");
+        badge-count: root.logged-in ? root.devices.length : 0;
+        header-status: root.busy ? "同步中..." : "";
+        close-label: "关闭";
+        close => { root.close(); }
+
+        ScrollView {
+            x: 24px;
+            y: 64px;
+            width: parent.width - 56px + dialog.scrollbar-gutter;
+            height: parent.height - 84px;
+            horizontal-scrollbar-policy: always-off;
+            vertical-scrollbar-policy: as-needed;
+            viewport-width: self.visible-width;
+            viewport-height: content.preferred-height;
+
+            content := VerticalLayout {
+                x: 0px;
+                y: 0px;
+                width: max(0px, parent.visible-width - dialog.scrollbar-gutter);
+                height: self.preferred-height;
+                spacing: 12px;
+                padding: 0px;
+                alignment: start;
+
+                if root.error-message != "": FlatSurface {
+                    background: #fef2f2;
+                    outline-color: #fecaca;
+                    border-radius: UiRadius.control;
+                    height: err-box.preferred-height;
+                    err-box := VerticalLayout {
+                        width: parent.width;
+                        height: self.preferred-height;
+                        padding: 10px;
+                        Text {
+                            text: root.error-message;
+                            color: #b91c1c;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                if root.status-message != "" && root.error-message == "": FlatSurface {
+                    background: #f0fdf4;
+                    outline-color: #bbf7d0;
+                    border-radius: UiRadius.control;
+                    height: ok-box.preferred-height;
+                    ok-box := VerticalLayout {
+                        width: parent.width;
+                        height: self.preferred-height;
+                        padding: 10px;
+                        Text {
+                            text: root.status-message;
+                            color: #166534;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                if !root.logged-in: FlatSurface {
+                    background: white;
+                    outline-color: UiSurface.edge;
+                    border-radius: UiRadius.surface;
+                    height: auth-form.preferred-height;
+                    auth-form := VerticalLayout {
+                        width: parent.width;
+                        height: self.preferred-height;
+                        padding: 16px;
+                        spacing: 10px;
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            SettingsButton {
+                                width: 88px;
+                                height: 28px;
+                                primary: !root.register-mode;
+                                text: "账号登录";
+                                clicked => { root.register-mode = false; }
+                            }
+                            SettingsButton {
+                                width: 104px;
+                                height: 28px;
+                                primary: root.register-mode;
+                                text: "邀请码注册";
+                                clicked => { root.register-mode = true; }
+                            }
+                        }
+
+                        Text {
+                            text: root.register-mode
+                                ? "团队内部自用：公开注册已关闭，请输入管理员提供的邀请码。"
+                                : "登录后可同步个人主机列表，并支持已绑定/收藏主机的一键免密远程连接。";
+                            font-size: 11px;
+                            color: WorkbenchStyle.muted;
+                            wrap: word-wrap;
+                        }
+
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text { text: "账号服务地址"; font-size: 11px; color: WorkbenchStyle.muted; }
+                            RoundedLineEdit {
+                                height: 30px;
+                                text <=> root.api-base-url;
+                                placeholder-text: "https://uu.chengyifei.top:8443/account/api/v1";
+                            }
+                        }
+
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text { text: "用户名"; font-size: 11px; color: WorkbenchStyle.muted; }
+                            RoundedLineEdit {
+                                height: 30px;
+                                text <=> root.input-username;
+                                placeholder-text: "输入用户名";
+                                accepted => {
+                                    if !root.register-mode && root.input-username != "" && root.input-password != "" {
+                                        root.login(root.input-username, root.input-password, root.api-base-url);
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.register-mode: VerticalLayout {
+                            spacing: 4px;
+                            Text { text: "昵称（可选）"; font-size: 11px; color: WorkbenchStyle.muted; }
+                            RoundedLineEdit {
+                                height: 30px;
+                                text <=> root.input-display-name;
+                                placeholder-text: "例如：张三";
+                            }
+                        }
+
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text { text: "密码"; font-size: 11px; color: WorkbenchStyle.muted; }
+                            RoundedLineEdit {
+                                height: 30px;
+                                text <=> root.input-password;
+                                input-type: InputType.password;
+                                placeholder-text: "输入密码";
+                                accepted => {
+                                    if !root.register-mode && root.input-username != "" && root.input-password != "" {
+                                        root.login(root.input-username, root.input-password, root.api-base-url);
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.register-mode: VerticalLayout {
+                            spacing: 4px;
+                            Text { text: "邀请码"; font-size: 11px; color: WorkbenchStyle.muted; }
+                            RoundedLineEdit {
+                                height: 30px;
+                                text <=> root.input-invite-code;
+                                placeholder-text: "例如：CD-XXXX-XXXX";
+                            }
+                        }
+
+                        HorizontalLayout {
+                            alignment: end;
+                            spacing: 8px;
+                            SettingsButton {
+                                width: 132px;
+                                height: 32px;
+                                primary: true;
+                                enabled: !root.busy && root.input-username != "" && root.input-password != ""
+                                    && (!root.register-mode || root.input-invite-code != "");
+                                text: root.register-mode ? "注册并登录" : "登录";
+                                clicked => {
+                                    if root.register-mode {
+                                        root.register(root.input-username, root.input-password,
+                                            root.input-display-name, root.input-invite-code, root.api-base-url);
+                                    } else {
+                                        root.login(root.input-username, root.input-password, root.api-base-url);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if root.logged-in: FlatSurface {
+                    background: #f1f6ff;
+                    outline-color: #d7e3f7;
+                    border-radius: UiRadius.surface;
+                    height: account-bar.preferred-height;
+                    account-bar := VerticalLayout {
+                        width: parent.width;
+                        height: self.preferred-height;
+                        padding: 12px;
+                        spacing: 10px;
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout {
+                                spacing: 2px;
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                Text {
+                                    text: (root.display-name != "" ? root.display-name : root.username)
+                                        + " (@" + root.username + ")"
+                                        + (root.role == "admin" ? " · 管理员" : "");
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: WorkbenchStyle.text;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: "本机 ID: " + (root.local-device-id != "" ? root.local-device-id : "获取中...")
+                                        + (root.local-bound ? " · 已绑定并托管免密凭据" : " · 未绑定");
+                                    font-size: 11px;
+                                    color: WorkbenchStyle.muted;
+                                    overflow: elide;
+                                }
+                            }
+                            SettingsButton {
+                                width: max(56px, self.label-width);
+                                height: 28px;
+                                text-size: 11px;
+                                enabled: !root.busy;
+                                text: "刷新";
+                                clicked => { root.refresh-devices(); }
+                            }
+                            SettingsButton {
+                                width: max(84px, self.label-width);
+                                height: 28px;
+                                text-size: 11px;
+                                primary: true;
+                                enabled: !root.busy;
+                                text: "+ 添加主机";
+                                clicked => {
+                                    root.editor-is-edit = false;
+                                    root.form-device-id = "";
+                                    root.form-alias = "";
+                                    root.form-group = "";
+                                    root.form-password = "";
+                                    root.editor-open = true;
+                                }
+                            }
+                            SettingsButton {
+                                width: max(56px, self.label-width);
+                                height: 28px;
+                                text-size: 11px;
+                                quiet: true;
+                                enabled: !root.busy;
+                                text: "退出";
+                                clicked => {
+                                    root.editor-open = false;
+                                    root.logout();
+                                }
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: "自动绑定本机并同步访问密码（同时保留 ID + 密码直接连接）";
+                                font-size: 11px;
+                                color: WorkbenchStyle.text;
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                            }
+                            if root.auto-bind-local && !root.local-bound && root.local-device-id != "": SettingsButton {
+                                width: max(76px, self.label-width);
+                                height: 24px;
+                                text-size: 11px;
+                                enabled: !root.busy;
+                                text: "强制换绑";
+                                clicked => { root.toggle-auto-bind(true, true); }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                ToggleSwitch {
+                                    checked: root.auto-bind-local;
+                                    enabled: !root.busy;
+                                    toggle-on-click: false;
+                                    clicked => { root.toggle-auto-bind(!root.auto-bind-local, false); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if root.logged-in && root.editor-open: FlatSurface {
+                    background: white;
+                    outline-color: #bfd4fb;
+                    border-radius: UiRadius.surface;
+                    height: editor-box.preferred-height;
+                    editor-box := VerticalLayout {
+                        width: parent.width;
+                        height: self.preferred-height;
+                        padding: 14px;
+                        spacing: 8px;
+
+                        Text {
+                            text: root.editor-is-edit ? "编辑主机信息" : "手动添加远端主机";
+                            font-size: 13px;
+                            font-weight: 600;
+                            color: WorkbenchStyle.text;
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 3px;
+                                Text { text: "设备 ID"; font-size: 11px; color: WorkbenchStyle.muted; }
+                                RoundedLineEdit {
+                                    height: 30px;
+                                    enabled: !root.editor-is-edit;
+                                    text <=> root.form-device-id;
+                                    placeholder-text: "9 位设备 ID";
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 3px;
+                                Text { text: "备注名"; font-size: 11px; color: WorkbenchStyle.muted; }
+                                RoundedLineEdit {
+                                    height: 30px;
+                                    text <=> root.form-alias;
+                                    placeholder-text: "例如：公司台式机";
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 3px;
+                                Text { text: "分组（可选）"; font-size: 11px; color: WorkbenchStyle.muted; }
+                                RoundedLineEdit {
+                                    height: 30px;
+                                    text <=> root.form-group;
+                                    placeholder-text: "例如：办公 / 家庭";
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 3px;
+                                Text {
+                                    text: root.editor-is-edit ? "访问密码（留空则保持不变）" : "访问密码（保存后可一键免密连接）";
+                                    font-size: 11px;
+                                    color: WorkbenchStyle.muted;
+                                }
+                                RoundedLineEdit {
+                                    height: 30px;
+                                    text <=> root.form-password;
+                                    input-type: InputType.password;
+                                    placeholder-text: "目标主机连接密码";
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: end;
+                            spacing: 8px;
+                            SettingsButton {
+                                width: 68px;
+                                height: 28px;
+                                quiet: true;
+                                text: "取消";
+                                clicked => { root.editor-open = false; }
+                            }
+                            SettingsButton {
+                                width: 76px;
+                                height: 28px;
+                                primary: true;
+                                enabled: !root.busy && root.form-device-id != "";
+                                text: "保存";
+                                clicked => {
+                                    root.save-device(root.editor-is-edit, root.form-device-id,
+                                        root.form-alias, root.form-group, root.form-password);
+                                    root.editor-open = false;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if root.logged-in && root.devices.length == 0: FlatSurface {
+                    background: white;
+                    outline-color: UiSurface.edge;
+                    border-radius: UiRadius.control;
+                    height: empty-box.preferred-height;
+                    empty-box := VerticalLayout {
+                        width: parent.width;
+                        height: self.preferred-height;
+                        padding: 20px;
+                        Text {
+                            text: "当前账号下还没有设备。开启上方“自动绑定本机”，或点击“+ 添加主机”保存常用设备。";
+                            font-size: 12px;
+                            color: WorkbenchStyle.muted;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                if root.logged-in: VerticalLayout {
+                    spacing: 8px;
+                    for dev in root.devices: AccountDeviceRow {
+                        device: dev;
+                        busy: root.busy;
+                        connect(id) => { root.connect-device(id); }
+                        edit(item) => {
+                            root.editor-is-edit = true;
+                            root.form-device-id = item.device-id;
+                            root.form-alias = item.alias;
+                            root.form-group = item.group-name;
+                            root.form-password = "";
+                            root.editor-open = true;
+                        }
+                        remove(id) => { root.delete-device(id); }
+                    }
+                }
+            }
+        }
+    }
+}

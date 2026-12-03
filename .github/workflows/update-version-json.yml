@@ -11,11 +11,11 @@ on:
         type: string
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   update-version-json:
-    name: Upload release downloads and update version.json
+    name: Regenerate and publish version.json on GitHub Releases
     if: github.event_name == 'workflow_dispatch' || (github.event.release.tag_name != 'latest' && !github.event.release.prerelease)
     runs-on: ubuntu-24.04
     concurrency:
@@ -51,22 +51,14 @@ jobs:
           gh release download "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" \
             --pattern 'crossdesk-*' --dir release
 
-      - name: Upload release assets to download server
-        uses: burnett01/rsync-deployments@5.2
-        with:
-          switches: -avzr --progress
-          path: release/*
-          remote_path: /var/www/html/downloads/
-          remote_host: ${{ secrets.SERVER_HOST }}
-          remote_user: ${{ secrets.SERVER_USER }}
-          remote_key: ${{ secrets.SERVER_KEY }}
-
       - name: Download current version.json
         shell: bash
         run: |
-          curl --fail --silent --show-error --retry 3 --max-time 30 \
+          if ! curl --fail --silent --show-error --location --retry 3 --max-time 30 \
             -H 'Cache-Control: no-cache' \
-            https://version.crossdesk.cn/version.json -o current-version.json
+            "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/version.json" -o current-version.json; then
+            echo '{"downloads":{}}' > current-version.json
+          fi
 
       - name: Verify public downloads and merge release metadata
         shell: bash
@@ -75,15 +67,14 @@ jobs:
           CROSSDESK_UPDATE_PRIVATE_KEY: ${{ secrets.CROSSDESK_UPDATE_PRIVATE_KEY }}
         run: |
           python3 .github/scripts/update_version_manifest.py \
+            --repo "${GITHUB_REPOSITORY}" \
             --current current-version.json --output version.json --artifacts release --verify-downloads \
             --release-json release.json
 
-      - name: Upload version.json to server
-        uses: burnett01/rsync-deployments@5.2
-        with:
-          switches: -avzr
-          path: version.json
-          remote_path: /var/www/html/version/
-          remote_host: ${{ secrets.SERVER_HOST }}
-          remote_user: ${{ secrets.SERVER_USER }}
-          remote_key: ${{ secrets.SERVER_KEY }}
+      - name: Upload version.json to GitHub Releases
+        shell: bash
+        run: |
+          gh release upload "${RELEASE_TAG}" version.json --repo "${GITHUB_REPOSITORY}" --clobber
+          if gh release view latest --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload latest version.json --repo "${GITHUB_REPOSITORY}" --clobber
+          fi

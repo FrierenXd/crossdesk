@@ -1,0 +1,101 @@
+package config
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Config struct {
+	ListenAddr        string
+	DBPath            string
+	AppSecretKey      string
+	AccessTokenTTL    time.Duration
+	RefreshTokenTTL   time.Duration
+	BootstrapAdmin    string
+	BootstrapPassword string
+	TrustProxy        bool
+}
+
+func Load() (*Config, error) {
+	cfg := &Config{
+		ListenAddr:        envOrDefault("LISTEN_ADDR", ":8090"),
+		DBPath:            envOrDefault("DB_PATH", "/data/account.db"),
+		AppSecretKey:      strings.TrimSpace(os.Getenv("APP_SECRET_KEY")),
+		AccessTokenTTL:    time.Duration(envIntOrDefault("ACCESS_TOKEN_TTL_MIN", 120)) * time.Minute,
+		RefreshTokenTTL:   time.Duration(envIntOrDefault("REFRESH_TOKEN_TTL_DAYS", 30)) * 24 * time.Hour,
+		BootstrapAdmin:    strings.TrimSpace(envOrDefault("ADMIN_USERNAME", "admin")),
+		BootstrapPassword: strings.TrimSpace(os.Getenv("ADMIN_PASSWORD")),
+		TrustProxy:        envBoolOrDefault("TRUST_PROXY", true),
+	}
+
+	if cfg.AppSecretKey == "" {
+		key, err := loadOrCreateSecretFile(filepath.Join(filepath.Dir(cfg.DBPath), ".app_secret_key"))
+		if err != nil {
+			return nil, fmt.Errorf("resolve APP_SECRET_KEY: %w", err)
+		}
+		cfg.AppSecretKey = key
+	}
+
+	return cfg, nil
+}
+
+func loadOrCreateSecretFile(path string) (string, error) {
+	if raw, err := os.ReadFile(path); err == nil {
+		trimmed := strings.TrimSpace(string(raw))
+		if len(trimmed) >= 32 {
+			return trimmed, nil
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return "", err
+	}
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	secret := hex.EncodeToString(buf)
+	if err := os.WriteFile(path, []byte(secret+"\n"), 0o600); err != nil {
+		return "", err
+	}
+	return secret, nil
+}
+
+func envOrDefault(key, fallback string) string {
+	if val := strings.TrimSpace(os.Getenv(key)); val != "" {
+		return val
+	}
+	return fallback
+}
+
+func envIntOrDefault(key string, fallback int) int {
+	val := strings.TrimSpace(os.Getenv(key))
+	if val == "" {
+		return fallback
+	}
+	parsed, err := strconv.Atoi(val)
+	if err != nil || parsed <= 0 {
+		return fallback
+	}
+	return parsed
+}
+
+func envBoolOrDefault(key string, fallback bool) bool {
+	val := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
+	if val == "" {
+		return fallback
+	}
+	switch val {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return fallback
+	}
+}

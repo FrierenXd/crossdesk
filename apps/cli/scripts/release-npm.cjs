@@ -9,7 +9,7 @@ const { setTimeout: sleep } = require('node:timers/promises');
 const project = require('../package.json');
 const platforms = require('../npm/platforms.json');
 const registry = 'https://registry.npmjs.org/';
-const repository = 'kunkundi/crossdesk';
+const repository = 'FrierenXd/crossdesk';
 
 function versionParts(version) {
   const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([\da-zA-Z-]+(?:\.[\da-zA-Z-]+)*))?$/.exec(version);

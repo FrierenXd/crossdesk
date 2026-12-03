@@ -1,0 +1,109 @@
+#ifndef CROSSDESK_ACCOUNT_MANAGER_H_
+#define CROSSDESK_ACCOUNT_MANAGER_H_
+
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "account_store.h"
+#include "account_types.h"
+
+namespace crossdesk::account {
+
+struct AccountSnapshot {
+  uint64_t revision = 0;
+  bool logged_in = false;
+  bool busy = false;
+  bool auto_bind_local = true;
+  bool local_bound = false;
+  std::string api_base_url = kDefaultAccountApiBase;
+  UserInfo user;
+  std::vector<DeviceRecord> devices;
+  std::string status_message;
+  std::string error_message;
+};
+
+class AccountManager {
+ public:
+  AccountManager();
+  ~AccountManager();
+
+  AccountManager(const AccountManager&) = delete;
+  AccountManager& operator=(const AccountManager&) = delete;
+
+  void Start(const std::filesystem::path& config_dir);
+  void Stop();
+
+  void UpdateLocalHostInfo(const std::string& device_id,
+                           const std::string& hostname,
+                           const std::string& os_name,
+                           const std::string& access_password);
+
+  void RequestLogin(const std::string& username, const std::string& password,
+                    const std::string& api_base);
+  void RequestRegister(const std::string& username, const std::string& password,
+                       const std::string& display_name,
+                       const std::string& invite_code,
+                       const std::string& api_base);
+  void RequestLogout();
+  void RequestRefreshDevices();
+  void RequestSetAutoBind(bool enabled, bool force_rebind = false);
+  void RequestAddDevice(const std::string& device_id, const std::string& alias,
+                        const std::string& group_name,
+                        const std::string& access_password);
+  void RequestUpdateDevice(const std::string& device_id,
+                           const std::string& alias,
+                           const std::string& group_name,
+                           const std::string& access_password);
+  void RequestDeleteDevice(const std::string& device_id);
+  void RequestConnectDevice(const std::string& device_id);
+  void ClearMessages();
+
+  AccountSnapshot Snapshot() const;
+  std::optional<ConnectCredential> TakePendingConnect();
+
+ private:
+  void Enqueue(std::function<void()> task);
+  void WorkerLoop();
+  bool TryRefreshSession(std::unique_lock<std::mutex>& lock);
+  void FetchDevicesOnWorker();
+  void SyncLocalBindOnWorker(bool force_bind);
+  void SetMessages(const std::string& status, const std::string& error);
+  void BumpRevisionLocked();
+
+  mutable std::mutex mutex_;
+  std::condition_variable cv_;
+  std::deque<std::function<void()>> tasks_;
+  std::thread worker_;
+  bool running_ = false;
+
+  std::unique_ptr<AccountStore> store_;
+  SessionData session_;
+  std::vector<DeviceRecord> devices_;
+  std::deque<ConnectCredential> pending_connects_;
+  bool busy_ = false;
+  uint64_t revision_ = 1;
+  std::string status_message_;
+  std::string error_message_;
+
+  std::string local_device_id_;
+  std::string local_hostname_;
+  std::string local_os_;
+  std::string local_password_;
+  std::string last_synced_device_id_;
+  std::string last_synced_password_;
+  std::chrono::steady_clock::time_point last_heartbeat_at_{};
+};
+
+}  // namespace crossdesk::account
+
+#endif  // CROSSDESK_ACCOUNT_MANAGER_H_

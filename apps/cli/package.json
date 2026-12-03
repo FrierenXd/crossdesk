@@ -7,11 +7,11 @@
   "author": "DI JUNKUN",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/kunkundi/crossdesk.git",
+    "url": "git+https://github.com/FrierenXd/crossdesk.git",
     "directory": "apps/cli"
   },
-  "homepage": "https://github.com/kunkundi/crossdesk#readme",
-  "bugs": { "url": "https://github.com/kunkundi/crossdesk/issues" },
+  "homepage": "https://github.com/FrierenXd/crossdesk#readme",
+  "bugs": { "url": "https://github.com/FrierenXd/crossdesk/issues" },
   "engines": { "node": ">=22" },
   "scripts": {
     "pack:npm": "node scripts/pack-npm.cjs"
