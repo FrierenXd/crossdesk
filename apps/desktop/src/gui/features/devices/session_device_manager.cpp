@@ -364,6 +364,9 @@ int SessionDeviceManager::StopScreenCapturer() {
   // backend; a late completion cannot contribute to the next generation.
   ResetCaptureMetrics();
   owner_.screen_capturer_is_started_ = false;
+#ifdef _WIN32
+  owner_.host_capture_tick_ = 0;
+#endif
   return 0;
 }
 
@@ -990,6 +993,9 @@ std::vector<HostDisplay> SessionDeviceManager::host_display_list() const {
 
 void SessionDeviceManager::DestroyDevices() {
   owner_.screen_capturer_is_started_ = false;
+#ifdef _WIN32
+  owner_.host_capture_tick_ = 0;
+#endif
   screen_sharing_power_.SetSharing(false);
   speaker_capture_.Shutdown();
   StopMouseController(true);

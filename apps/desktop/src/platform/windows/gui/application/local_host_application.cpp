@@ -110,8 +110,7 @@ void GuiRuntime::PublishLocalHostStatus() {
   Json status{{"op", "status"}, {"online", signal_connected_.load()},
       {"identity", settings_.ActiveIdentity()}, {"self_hosted", config_center_->IsSelfHosted()},
       {"controllers", std::move(controllers)},
-      {"capture", screen_capturer_is_started_ && host_capture_tick_ != 0 &&
-                  SDL_GetTicks() - host_capture_tick_.load() < 2000},
+      {"capture", screen_capturer_is_started_ && host_capture_tick_.load() != 0},
       {"cursor_owned", devices_.OwnsNativeCursor()},
       {"password_pending", password_pending}, {"identity_rejected", CanRegisterDevice()}};
   // Settings/trust mutations invalidate this profile; reattachment sends a

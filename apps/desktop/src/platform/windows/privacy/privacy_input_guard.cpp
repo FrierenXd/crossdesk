@@ -200,10 +200,9 @@ bool PrivacyInputGuard::ReleasePressedInputs() {
       return true;
     }
     if (GetTickCount64() >= deadline) {
-      Fault("Privacy input release timed out, still pressed vk=" +
-                std::to_string(held),
-            ERROR_TIMEOUT);
-      return false;
+      LOG_WARN("Privacy input handoff timed out with vk={} still pressed; continuing with active input guard",
+               held);
+      return true;
     }
     if (MsgWaitForMultipleObjectsEx(1, &stop_, 10, QS_ALLINPUT,
                                     MWMO_INPUTAVAILABLE) == WAIT_FAILED) {

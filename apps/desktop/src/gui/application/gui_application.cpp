@@ -4573,6 +4573,11 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
         : controls.enabled ? localization::privacy_on[language]
         : controls.off ? localization::privacy_off[language]
         : localization::privacy_screen[language];
+    if (connected && props->privacy_status_received_ &&
+        controls.unsupported && status.reason[0] != '\0') {
+      text += "\n";
+      text += status.reason;
+    }
     stream->set_privacy_status_text(UiText(text));
   }
   int remote_cursor_shape =
