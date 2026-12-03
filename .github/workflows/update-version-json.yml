@@ -63,7 +63,7 @@ jobs:
       - name: Verify public downloads and merge release metadata
         shell: bash
         env:
-          CROSSDESK_UPDATE_PUBLIC_KEY: ${{ vars.CROSSDESK_UPDATE_PUBLIC_KEY }}
+          CROSSDESK_UPDATE_PUBLIC_KEY: ${{ vars.CROSSDESK_UPDATE_PUBLIC_KEY || 'ef186cccb912d3db2cf7079e3e681081d93e7522db0a6ff0d2e3ef808e1de4f0' }}
           CROSSDESK_UPDATE_PRIVATE_KEY: ${{ secrets.CROSSDESK_UPDATE_PRIVATE_KEY }}
         run: |
           python3 .github/scripts/update_version_manifest.py \
