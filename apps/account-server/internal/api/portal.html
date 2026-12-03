@@ -1577,7 +1577,7 @@
 
       renderPkgList('pkg-list-windows', [
         { key: 'windows-x64', label: '标准安装版 (.exe)', primary: true, desc: '推荐 · 支持系统服务、开机自启与隐私屏' },
-        { key: 'windows-x64-portable', label: '便携免安装版 (.zip)', primary: false, desc: '解压即用，适合 U 盘或临时协助' }
+        ...(dls['windows-x64-portable'] ? [{ key: 'windows-x64-portable', label: '便携免安装版 (.zip)', primary: false, desc: '解压即用，适合 U 盘或临时协助' }] : [])
       ], dls);
 
       renderPkgList('pkg-list-macos', [

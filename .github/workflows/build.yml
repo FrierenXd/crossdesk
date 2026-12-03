@@ -36,6 +36,11 @@ on:
         required: false
         type: boolean
         default: false
+      build_portable:
+        description: "Also build Windows portable zip (off by default to cut Windows CI time)."
+        required: false
+        type: boolean
+        default: false
       publish_release:
         description: "Also publish a GitHub Release and update version.json (automatic on v* tags)."
         required: false
@@ -143,6 +148,22 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Cache Linux xmake packages
+        uses: actions/cache@v5
+        with:
+          path: /data/.xmake/packages
+          key: Linux-xmake-deps-v1-${{ matrix.arch }}-${{ hashFiles('xmake.lua', 'apps/desktop/xmake/**/*.lua', 'deps/thirdparty/**') }}
+          restore-keys: |
+            Linux-xmake-deps-v1-${{ matrix.arch }}-
+
+      - name: Cache Linux build objects
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/xmake-build-cache
+          key: Linux-build-cache-v1-${{ matrix.arch }}-${{ github.sha }}
+          restore-keys: |
+            Linux-build-cache-v1-${{ matrix.arch }}-
+
       - name: Ensure minimum Xmake version
         uses: ./.github/actions/ensure-xmake
         with:
@@ -176,11 +197,13 @@ jobs:
         env:
           CUDA_PATH: /usr/local/cuda
           XMAKE_GLOBALDIR: /data
+          XMAKE_ACTION_BUILD_CACHE: "1"
         run: |
+          mkdir -p "${RUNNER_TEMP}/xmake-build-cache"
           # Verbose mode serializes dependency installs in Xmake 3.1.1, avoiding
           # meson/meson~host self-test directory races and preserving full errors.
           xmake f -v --CROSSDESK_VERSION=${LEGAL_VERSION} --USE_CUDA=true --USE_WAYLAND=true \
-            --cc=gcc-10 --cxx=g++-10 --root -y
+            --cc=gcc-10 --cxx=g++-10 --ccache=y --ccachedir="${RUNNER_TEMP}/xmake-build-cache" --root -y
           xmake b -vy --root crossdesk
 
       - name: Install Linux headless runtime dependencies
@@ -371,19 +394,28 @@ jobs:
             exit 1
           fi
 
-      - name: Cache xmake dependencies
-        uses: actions/cache@v5
-        with:
-          path: ~/.xmake/packages
-          key: "${{ runner.os }}-xmake-deps-${{ matrix.cache-key }}-${{ github.run_id }}"
-          restore-keys: |
-            ${{ runner.os }}-xmake-deps-${{ matrix.cache-key }}-
-
       - name: Checkout code
         uses: actions/checkout@v5
 
       - name: Initialize submodules
         run: git submodule update --init --recursive
+
+      - name: Cache xmake dependencies
+        uses: actions/cache@v5
+        with:
+          path: ~/.xmake/packages
+          key: "${{ runner.os }}-xmake-deps-v2-${{ matrix.cache-key }}-${{ hashFiles('xmake.lua', 'apps/desktop/xmake/**/*.lua', 'deps/thirdparty/**') }}"
+          restore-keys: |
+            ${{ runner.os }}-xmake-deps-v2-${{ matrix.cache-key }}-
+            ${{ runner.os }}-xmake-deps-${{ matrix.cache-key }}-
+
+      - name: Cache macOS build objects
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/xmake-build-cache
+          key: "${{ runner.os }}-build-cache-v1-${{ matrix.cache-key }}-${{ github.sha }}"
+          restore-keys: |
+            ${{ runner.os }}-build-cache-v1-${{ matrix.cache-key }}-
 
       - name: Ensure minimum Xmake version
         uses: ./.github/actions/ensure-xmake
@@ -394,8 +426,12 @@ jobs:
         run: xmake repo -u
 
       - name: Build CrossDesk
+        env:
+          XMAKE_ACTION_BUILD_CACHE: "1"
         run: |
-          xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --CROSSDESK_VERSION=${VERSION_NUM} --USE_CUDA=false -vyD
+          mkdir -p "${RUNNER_TEMP}/xmake-build-cache"
+          xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --CROSSDESK_VERSION=${VERSION_NUM} --USE_CUDA=false \
+            --ccache=y --ccachedir="${RUNNER_TEMP}/xmake-build-cache" -vyD
           xmake b -vy crossdesk
 
       - name: Import Developer ID certificates and notarization credentials
@@ -512,19 +548,28 @@ jobs:
       VERSION_NUM: ${{ needs.prepare-version.outputs.version }}
       XMAKE_GLOBALDIR: D:\xmake_global
     steps:
-      - name: Cache xmake dependencies
-        uses: actions/cache@v5
-        with:
-          path: D:\xmake_global\.xmake\packages
-          key: "${{ runner.os }}-xmake-deps-intel-${{ github.run_id }}"
-          restore-keys: |
-            ${{ runner.os }}-xmake-deps-intel-
-
       - name: Checkout code
         uses: actions/checkout@v5
 
       - name: Initialize submodules
         run: git submodule update --init --recursive
+
+      - name: Cache xmake dependencies
+        uses: actions/cache@v5
+        with:
+          path: D:\xmake_global\.xmake\packages
+          key: "${{ runner.os }}-xmake-deps-v2-intel-${{ hashFiles('xmake.lua', 'apps/desktop/xmake/**/*.lua', 'deps/thirdparty/**') }}"
+          restore-keys: |
+            ${{ runner.os }}-xmake-deps-v2-intel-
+            ${{ runner.os }}-xmake-deps-intel-
+
+      - name: Cache Windows build objects
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}\xmake-build-cache
+          key: "${{ runner.os }}-build-cache-v1-x64-${{ github.sha }}"
+          restore-keys: |
+            ${{ runner.os }}-build-cache-v1-x64-
 
       - name: Ensure minimum Xmake version
         uses: ./.github/actions/ensure-xmake
@@ -581,8 +626,11 @@ jobs:
           copy "${{ github.workspace }}\apps\desktop\scripts\windows\nsProcess.dll" $nsisPluginDir
 
       - name: Build CrossDesk
+        env:
+          XMAKE_ACTION_BUILD_CACHE: "1"
         run: |
-          xmake f --CROSSDESK_VERSION=${{ env.VERSION_NUM }} --USE_CUDA=true -y
+          New-Item -ItemType Directory -Force -Path "${{ runner.temp }}\xmake-build-cache" | Out-Null
+          xmake f --CROSSDESK_VERSION=${{ env.VERSION_NUM }} --USE_CUDA=true --ccache=y --policies=build.ccache:y --ccachedir="${{ runner.temp }}\xmake-build-cache" -y
           xmake b -vy crossdesk
 
       - name: Package
@@ -637,11 +685,15 @@ jobs:
           Copy-Item $signedInstaller $destination -Force
 
       - name: Build Portable CrossDesk
+        if: ${{ inputs.build_portable }}
+        env:
+          XMAKE_ACTION_BUILD_CACHE: "1"
         run: |
-          xmake f --CROSSDESK_VERSION=${{ env.VERSION_NUM }} --USE_CUDA=true --CROSSDESK_PORTABLE=true -y
+          xmake f --CROSSDESK_VERSION=${{ env.VERSION_NUM }} --USE_CUDA=true --CROSSDESK_PORTABLE=true --ccache=y --policies=build.ccache:y --ccachedir="${{ runner.temp }}\xmake-build-cache" -y
           xmake b -vy crossdesk
 
       - name: Package Portable
+        if: ${{ inputs.build_portable }}
         shell: pwsh
         run: |
           $buildDir = "${{ github.workspace }}\build\windows\x64\release"
@@ -691,6 +743,7 @@ jobs:
           path: ${{ github.workspace }}/apps/desktop/scripts/windows/crossdesk-win-x64-${{ env.VERSION_NUM }}.exe
 
       - name: Upload portable artifact
+        if: ${{ inputs.build_portable }}
         uses: actions/upload-artifact@v6
         with:
           name: crossdesk-win-x64-portable-${{ env.VERSION_NUM }}
@@ -765,7 +818,9 @@ jobs:
           done
           cp artifacts/crossdesk-linux-amd64-rpm-${RELEASE_TAG}/*.rpm "release/crossdesk-linux-amd64-${RELEASE_TAG}.el9.rpm"
           cp artifacts/crossdesk-win-x64-${RELEASE_TAG}/* "release/crossdesk-win-x64-${RELEASE_TAG}.exe"
-          cp artifacts/crossdesk-win-x64-portable-${RELEASE_TAG}/* "release/crossdesk-win-x64-portable-${RELEASE_TAG}.zip"
+          if [[ -d "artifacts/crossdesk-win-x64-portable-${RELEASE_TAG}" ]]; then
+            cp artifacts/crossdesk-win-x64-portable-${RELEASE_TAG}/* "release/crossdesk-win-x64-portable-${RELEASE_TAG}.zip"
+          fi
           IOS_VER="${{ needs.build-ios.outputs.version }}"
           if [[ -n "${IOS_VER}" && -d "artifacts/crossdesk-ios-arm64-unsigned-${IOS_VER}" ]]; then
             cp "artifacts/crossdesk-ios-arm64-unsigned-${IOS_VER}"/* "release/crossdesk-ios-arm64-unsigned-${IOS_VER}.zip"
@@ -807,6 +862,9 @@ jobs:
         env:
           CROSSDESK_UPDATE_PRIVATE_KEY: ${{ secrets.CROSSDESK_UPDATE_PRIVATE_KEY }}
         run: |
+          if [[ ! -f "release/crossdesk-win-x64-portable-${RELEASE_TAG}.zip" ]]; then
+            python3 -c 'import json, pathlib; p = pathlib.Path("current-version.json"); d = json.loads(p.read_text()); d.get("downloads", {}).pop("windows-x64-portable", None); p.write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n")'
+          fi
           python3 .github/scripts/update_version_manifest.py \
             --repo "${GITHUB_REPOSITORY}" \
             --current current-version.json --output version.json --artifacts release --verify-downloads \
