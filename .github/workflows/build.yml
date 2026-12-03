@@ -734,6 +734,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          fetch-tags: true
 
       - name: Download all artifacts
         uses: actions/download-artifact@v8
@@ -742,21 +745,14 @@ jobs:
 
       - name: Prepare release notes
         run: |
-          jq -r '(["## 更新内容", ""] + (."zh-CN" | map("- " + .)) +
-            ["", "## What’s new", ""] + (."en-US" | map("- " + .)) + [""]) | .[]' \
-            apps/desktop/resources/release-notes.json > "$RUNNER_TEMP/release-notes.md"
-          cat >> "$RUNNER_TEMP/release-notes.md" << EOF
-          ## Corresponding source
-
-          Source for these binaries: [${RELEASE_TAG}](https://github.com/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}).
-          Clone that version with recursive submodules. The repository includes the build scripts and dependency patches.
-
-          ## Linux packages
-
-          - Ubuntu / Debian (amd64): crossdesk-linux-amd64-${RELEASE_TAG}.deb
-          - Ubuntu / Debian Virtual Desktop (amd64): crossdesk-virtual-desktop-xfce-linux-amd64-${RELEASE_TAG}.deb
-          - CentOS Stream 9 / RHEL 9 / Rocky 9 / Alma 9 (amd64): crossdesk-linux-amd64-${RELEASE_TAG}.el9.rpm
-          EOF
+          python3 .github/scripts/generate_release_notes.py \
+            --tag "${RELEASE_TAG}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --sha "${GITHUB_SHA}" \
+            --notes-json apps/desktop/resources/release-notes.json \
+            --app-output "${RUNNER_TEMP}/release-notes-app.md" \
+            --github-output "${RUNNER_TEMP}/release-notes-github.md"
+          cat "${RUNNER_TEMP}/release-notes-app.md"
 
       - name: Rename artifacts
         run: |
@@ -797,7 +793,7 @@ jobs:
           make_latest: "false"
           files: release/*
           generate_release_notes: false
-          body_path: ${{ runner.temp }}/release-notes.md
+          body_path: ${{ runner.temp }}/release-notes-github.md
 
       - name: Download current version.json
         run: |
@@ -815,7 +811,7 @@ jobs:
             --repo "${GITHUB_REPOSITORY}" \
             --current current-version.json --output version.json --artifacts release --verify-downloads \
             --tag "${RELEASE_TAG}" --name "Release ${RELEASE_TAG}" \
-            --notes "${RUNNER_TEMP}/release-notes.md"
+            --notes "${RUNNER_TEMP}/release-notes-app.md"
 
       - name: Attach version.json to Versioned GitHub Release
         run: |
@@ -848,4 +844,4 @@ jobs:
             release/*
             version.json
           generate_release_notes: false
-          body_path: ${{ runner.temp }}/release-notes.md
+          body_path: ${{ runner.temp }}/release-notes-github.md

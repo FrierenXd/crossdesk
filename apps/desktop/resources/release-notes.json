@@ -1,50 +1,74 @@
 {
   "zh-CN": [
-    "修复了 Windows 控制端使用部分 AMD 显卡时，远程画面可能黑屏的问题。",
-    "在 Mac 上远程控制其他设备时，Fn 键现在可正常用于本机操作。"
+    "设备在线状态与远控占用状态升级为 SSE 实时推送，状态变化毫秒级同步，不再需要等待轮询。",
+    "客户端新增 HTTP Keep-Alive 连接复用与退出/注销即时离线通知，显著降低列表同步延迟。",
+    "缩短信令探测周期并修复离线判定逻辑，设备断开后及时显示离线，不再长期残留在线或占用状态。",
+    "优化更新日志生成机制，每次发布自动附带当前版本真实改动，不再重复显示旧日志。"
   ],
   "en-US": [
-    "Fixed an issue where the remote screen could appear black on Windows clients with certain AMD graphics cards.",
-    "When controlling another device from a Mac, you can now use the Fn key for local actions."
+    "Upgraded device online and remote-control occupancy status to real-time SSE push for near-instant UI updates.",
+    "Added HTTP Keep-Alive connection pooling and immediate offline reporting on exit or logout.",
+    "Shortened signaling presence intervals and fixed offline detection so disconnected hosts update promptly.",
+    "Automated per-release changelog generation so every update displays accurate changes for that version."
   ],
   "zh-Hant": [
-    "修正 Windows 控制端使用部分 AMD 顯示卡時，遠端畫面可能全黑的問題。",
-    "從 Mac 遠端控制其他裝置時，現在可以使用 Fn 鍵執行本機操作。"
+    "裝置線上狀態與遠控佔用狀態升級為 SSE 即時推播，狀態變更毫秒級同步。",
+    "用戶端新增 HTTP Keep-Alive 連線複用與退出/登出即時離線通知，大幅降低列表同步延遲。",
+    "縮短信令探測週期並修正離線判定邏輯，裝置中斷後即時顯示離線。",
+    "最佳化更新日誌產生機制，每次發佈自動附帶目前版本真實變更。"
   ],
   "ru-RU": [
-    "Исправлена ошибка, из-за которой на клиентах Windows с некоторыми видеокартами AMD вместо удалённого экрана мог появляться чёрный экран.",
-    "При управлении другим устройством с Mac клавиша Fn теперь доступна для действий на самом Mac."
+    "Статус сети и занятости устройств теперь доставляется в реальном времени через SSE.",
+    "Добавлено повторное использование соединений HTTP Keep-Alive и мгновенное уведомление об отключении при выходе.",
+    "Сокращён интервал опроса присутствия и исправлено определение статуса офлайн.",
+    "Автоматизирована генерация списка изменений для каждого выпуска."
   ],
   "ja": [
-    "一部の AMD 製グラフィックスカードを搭載した Windows 端末で、接続先の画面が真っ黒になることがある問題を修正しました。",
-    "Mac から別の端末を遠隔操作しているときも、Mac 側の操作に Fn キーを使えるようになりました。"
+    "デバイスのオンライン状態および遠隔操作中ステータスを SSE リアルタイムプッシュに対応しました。",
+    "HTTP Keep-Alive 接続再利用と終了・ログアウト時の即時オフライン通知を追加しました。",
+    "シグナリング在席確認間隔を短縮し、オフライン判定の精度を改善しました。",
+    "リリースごとの変更履歴を自動生成するよう改善しました。"
   ],
   "ko": [
-    "일부 AMD 그래픽 카드를 사용하는 Windows 클라이언트에서 원격 화면이 검게 표시되던 문제를 수정했습니다.",
-    "Mac에서 다른 기기를 원격 제어하는 동안에도 Mac 자체 기능에 Fn 키를 사용할 수 있습니다."
+    "기기 온라인 상태와 원격 제어 점유 상태를 SSE 실시간 푸시로 업그레이드했습니다.",
+    "HTTP Keep-Alive 연결 재사용 및 종료/로그아웃 시 즉시 오프라인 알림을 추가했습니다.",
+    "시그널링 상태 확인 주기를 단축하고 오프라인 판정 정확도를 개선했습니다.",
+    "버전별 변경 이력이 매 릴리스마다 자동으로 생성되도록 개선했습니다."
   ],
   "de": [
-    "Ein Fehler wurde behoben, durch den auf Windows-Geräten mit bestimmten AMD-Grafikkarten der entfernte Bildschirm schwarz bleiben konnte.",
-    "Bei der Fernsteuerung eines anderen Geräts vom Mac aus lässt sich die Fn-Taste jetzt für lokale Aktionen verwenden."
+    "Online- und Fernsteuerungsstatus werden jetzt in Echtzeit per SSE übertragen.",
+    "HTTP Keep-Alive-Verbindungswiederverwendung und sofortige Offline-Meldung beim Beenden hinzugefügt.",
+    "Präsenzabfrage-Intervall verkürzt und Offline-Erkennung verbessert.",
+    "Automatische Erstellung der Versionshinweise pro Release eingeführt."
   ],
   "fr": [
-    "Correction d’un problème qui pouvait rendre l’écran distant noir sur les clients Windows équipés de certaines cartes graphiques AMD.",
-    "Lorsque vous contrôlez un autre appareil depuis un Mac, la touche Fn reste désormais disponible pour les actions locales."
+    "Le statut en ligne et d’occupation à distance est désormais poussé en temps réel via SSE.",
+    "Ajout de la réutilisation des connexions HTTP Keep-Alive et du signalement hors ligne immédiat à la fermeture.",
+    "Réduction de l’intervalle de présence et amélioration de la détection hors ligne.",
+    "Génération automatique des notes de version pour chaque publication."
   ],
   "es": [
-    "Se corrigió un problema que podía hacer que la pantalla remota se viera negra en equipos Windows con determinadas tarjetas gráficas AMD.",
-    "Al controlar otro dispositivo desde un Mac, ahora puedes usar la tecla Fn para realizar acciones en el propio Mac."
+    "El estado en línea y de control remoto ahora se actualiza en tiempo real mediante SSE.",
+    "Se añadió reutilización de conexiones HTTP Keep-Alive y aviso inmediato de desconexión al salir.",
+    "Se redujo el intervalo de presencia y se corrigió la detección de dispositivos desconectados.",
+    "Se automatizó la generación de notas de versión para cada lanzamiento."
   ],
   "pt-BR": [
-    "Corrigimos um problema que podia deixar a tela remota preta em computadores Windows com determinadas placas de vídeo AMD.",
-    "Ao controlar outro dispositivo a partir de um Mac, agora você pode usar a tecla Fn para ações no próprio Mac."
+    "Status online e de controle remoto atualizado em tempo real via SSE.",
+    "Adicionado reuso de conexões HTTP Keep-Alive e aviso imediato de offline ao sair.",
+    "Intervalo de presença reduzido e detecção de dispositivos offline aprimorada.",
+    "Geração automática de notas de versão para cada lançamento."
   ],
   "tr": [
-    "Bazı AMD ekran kartlarını kullanan Windows istemcilerinde uzak ekranın siyah görünmesine yol açabilen bir sorun giderildi.",
-    "Mac üzerinden başka bir cihazı kontrol ederken artık Mac’teki yerel işlemler için Fn tuşunu kullanabilirsiniz."
+    "Cihaz çevrimiçi ve uzaktan kontrol durumu gerçek zamanlı SSE ile güncelleniyor.",
+    "HTTP Keep-Alive bağlantı yeniden kullanımı ve çıkışta anında çevrimdışı bildirimi eklendi.",
+    "Varlık yoklama aralığı kısaltıldı ve çevrimdışı algılama iyileştirildi.",
+    "Her sürüm için otomatik değişiklik günlüğü oluşturma eklendi."
   ],
   "he": [
-    "תוקנה בעיה שבה המסך המרוחק היה עלול להופיע שחור במחשבי Windows עם כרטיסים גרפיים מסוימים של AMD.",
-    "בעת שליטה במכשיר אחר ממחשב Mac, אפשר כעת להשתמש במקש Fn לפעולות מקומיות ב-Mac."
+    "סטטוס מקוון ושליטה מרחוק מתעדכנים כעת בזמן אמת באמצעות SSE.",
+    "נוסף שימוש חוזר בחיבורי HTTP Keep-Alive ודיווח מיידי על ניתוק ביציאה.",
+    "קוצר מרווח בדיקת הזמינות ושופר זיהוי התקנים מנותקים.",
+    "נוספה הפקה אוטומטית של הערות שחרור לכל גרסה."
   ]
 }
