@@ -1,6 +1,6 @@
 import { SurfaceSeparator, FlatSurface, UiSurface } from "ui_surface.slint";
 import { TrustedDevicesDialog, TrustedDeviceEntry, TrustStrings } from "trusted_devices.slint";
-import { AccountHomeView, AccountDeviceItem } from "account_panel.slint";
+import { AccountDeviceItem, UuOsBadge, UuCircleIconButton, UuToggleSwitch, UuDeviceHeroView, UuAllDevicesView, UuAccountCenterView, UuDeviceFormModal } from "account_panel.slint";
 import { ControllerEntry, ServerPanel, ServerStrings } from "server_window.slint";
 import { LanStrings } from "lan_strings.slint";
 import { AboutPanel, AboutPage, AboutComponent, AboutStrings, AboutNavigationRow, AboutNavigationGroup, AboutRowSeparator } from "about_panel.slint";
@@ -523,9 +523,9 @@ export component MainWindow inherits Window {
     in property <bool> window-active: true;
     private property <length> titlebar-height:
         root.custom-titlebar && !root.gallery-fullscreen ? (root.wayland-titlebar ? 32px : 31px) : 0px;
-    out property <length> minimum-window-width: 640px;
+    out property <length> minimum-window-width: root.gallery-mode ? 640px : 920px;
     out property <length> minimum-window-height:
-        (root.gallery-mode ? 448px : 472px + config-notice.height) + root.titlebar-height;
+        (root.gallery-mode ? 448px : 640px + config-notice.height) + root.titlebar-height;
     private property <length> wayland-corner-radius: 12px;
     in property <[ControllerEntry]> controllers;
     in-out property <int> selected-controller: 0;
@@ -906,7 +906,25 @@ export component MainWindow inherits Window {
     in-out property <string> trust-pairing-input;
     callback trust-action(string, string, string);
     in-out property <bool> id-connect-view: false;
+    changed id-connect-view => {
+        if root.id-connect-view {
+            root.uu-nav-page = 2;
+        } else if root.uu-nav-page == 2 {
+            root.uu-nav-page = root.account-logged-in ? 0 : 4;
+        }
+    }
     in property <bool> account-logged-in: false;
+    changed account-logged-in => {
+        if root.account-logged-in {
+            if root.uu-nav-page == 4 {
+                root.uu-nav-page = 0;
+            }
+        } else {
+            if root.uu-nav-page == 0 || root.uu-nav-page == 1 {
+                root.uu-nav-page = 4;
+            }
+        }
+    }
     in property <bool> account-busy: false;
     in property <string> account-username;
     in property <string> account-display-name;
@@ -924,8 +942,58 @@ export component MainWindow inherits Window {
     callback account-refresh-devices();
     callback account-toggle-auto-bind(bool, bool);
     callback account-connect-device(string);
+    callback account-connect-watch(string);
+    callback account-open-files(string);
     callback account-save-device(bool, string, string, string, string);
     callback account-delete-device(string);
+    callback copy-text(string) -> bool;
+    callback toggle-allow-assist(bool) -> bool;
+
+    // UU Remote desktop layout state:
+    // 0 = selected device hero, 1 = all devices, 2 = remote assist, 3 = saved/recent, 4 = account
+    private property <int> uu-nav-page: 0;
+    private property <int> uu-selected-device-index: 0;
+    private property <bool> uu-devices-expanded: true;
+    private property <bool> uu-assist-expanded: true;
+    private property <bool> uu-header-more-open: false;
+    private property <bool> uu-share-copied: false;
+    private property <bool> uu-id-copied: false;
+    private property <bool> uu-form-open: false;
+    private property <bool> uu-form-is-edit: false;
+    private property <string> uu-form-device-id: "";
+    private property <string> uu-form-alias: "";
+    private property <string> uu-form-group: "";
+    private property <string> uu-form-password: "";
+    private property <length> uu-sidebar-width: 248px;
+    private property <int> uu-clamped-device-index:
+        root.account-devices.length == 0 ? 0
+        : min(max(0, root.uu-selected-device-index), root.account-devices.length - 1);
+    private property <bool> uu-has-selected-device:
+        root.account-logged-in && root.account-devices.length > 0;
+    private property <AccountDeviceItem> uu-current-device:
+        root.account-devices[root.uu-clamped-device-index];
+    private property <bool> uu-signal-online:
+        root.host-presence == HostPresence.unused
+        ? root.signal-connected : root.host-presence == HostPresence.online;
+    private property <bool> uu-show-version:
+        root.lan-mode || (root.uu-signal-online && !root.signal-tls-error);
+
+    function uu-open-add-device() {
+        root.uu-form-is-edit = false;
+        root.uu-form-device-id = "";
+        root.uu-form-alias = "";
+        root.uu-form-group = "";
+        root.uu-form-password = "";
+        root.uu-form-open = true;
+    }
+    function uu-open-edit-device(dev: AccountDeviceItem) {
+        root.uu-form-is-edit = true;
+        root.uu-form-device-id = dev.device-id;
+        root.uu-form-alias = dev.alias;
+        root.uu-form-group = dev.group-name;
+        root.uu-form-password = "";
+        root.uu-form-open = true;
+    }
     in-out property <string> file-save-path: "";
     in property <bool> receive-folder-pending: false;
     in-out property <string> server-host: "";
@@ -1315,8 +1383,19 @@ export component MainWindow inherits Window {
         y: 0px;
         width: root.width;
         height: 31px;
-        background: #f9f9f9;
+        background: root.gallery-mode ? #f9f9f9 : white;
         z: 100;
+
+        if !root.gallery-mode: Rectangle {
+            x: 0px; y: 0px;
+            width: root.uu-sidebar-width;
+            height: parent.height;
+            background: #f6f7f9;
+            Rectangle {
+                x: parent.width - 1px; y: 0px; width: 1px; height: parent.height;
+                background: #eceef2;
+            }
+        }
 
         Image {
             x: 8px;
@@ -1390,7 +1469,7 @@ export component MainWindow inherits Window {
             }
             close-touch := TouchArea { clicked => { root.close-main-window(); } }
         }
-        SurfaceSeparator {
+        if root.gallery-mode: SurfaceSeparator {
             y: parent.height - 1px;
             height: 1px;
             outline-color: UiSurface.separator;
@@ -1407,13 +1486,21 @@ export component MainWindow inherits Window {
     Rectangle {
         width: parent.width;
         height: parent.height;
-        background: root.gallery-mode ? white : WorkbenchStyle.canvas;
+        background: white;
         border-width: 0px;
         border-radius: 0px;
 
         focus-sink := FocusScope {
             x: 0px; y: 0px; width: 0px; height: 0px;
             key-pressed(event) => {
+                if root.uu-form-open {
+                    if event.text == Key.Escape { root.uu-form-open = false; }
+                    return accept;
+                }
+                if root.uu-header-more-open {
+                    if event.text == Key.Escape { root.uu-header-more-open = false; }
+                    return accept;
+                }
                 if root.feedback-open {
                     if event.text == Key.Escape { root.feedback-open = false; }
                     return accept;
@@ -1469,52 +1556,687 @@ export component MainWindow inherits Window {
             z: 7;
         }
 
-        // A compact application toolbar keeps global actions outside device cards.
-        // Center the 28px buttons above the cards with 6px of space on each side.
-        home-view-switch := ModeSwitch {
-            visible: !root.gallery-mode;
-            x: 20px; y: 6px;
-            width: 164px;
-            checked: root.id-connect-view;
-            left-label: "我的设备";
-            right-label: "ID 连接";
-            tooltip: root.id-connect-view ? "切换到账号与我的设备列表" : "切换到传统 ID + 密码连接";
-            accessible-label: "主页面切换";
-            z: 8;
-            toggled(id-view) => {
-                root.menu-open = false;
-                root.id-connect-view = id-view;
-                if !id-view { root.account-open-panel(); }
+        // Timers for inline UU copy feedback badges.
+        Timer {
+            interval: 1800ms;
+            running: root.uu-share-copied;
+            triggered => { root.uu-share-copied = false; }
+        }
+        Timer {
+            interval: 1800ms;
+            running: root.uu-id-copied;
+            triggered => { root.uu-id-copied = false; }
+        }
+
+        // === UU Remote Left Sidebar (248px, #f6f7f9) ===
+        if !root.gallery-mode: Rectangle {
+            x: 0px;
+            y: 0px;
+            width: root.uu-sidebar-width;
+            height: parent.height - config-notice.height;
+            background: #f6f7f9;
+            z: 5;
+
+            uu-sidebar-scroll := ScrollView {
+                x: 0px;
+                y: 8px;
+                width: parent.width - 1px;
+                height: parent.height - 44px;
+                horizontal-scrollbar-policy: always-off;
+                vertical-scrollbar-policy: as-needed;
+                viewport-width: self.visible-width;
+                viewport-height: uu-sidebar-col.preferred-height;
+
+                uu-sidebar-col := VerticalLayout {
+                    width: uu-sidebar-scroll.visible-width;
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 4px;
+                    padding-bottom: 12px;
+                    spacing: 3px;
+
+                    // Section 1: 我的设备
+                    Rectangle {
+                        height: 36px;
+                        border-radius: 8px;
+                        background: sec-dev-t.has-hover ? #eceef2 : transparent;
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 8px;
+                            VerticalLayout {
+                                alignment: center;
+                                Image {
+                                    width: 17px; height: 17px;
+                                    source: @image-url("icons/uu-devices.svg");
+                                    image-fit: contain;
+                                }
+                            }
+                            Text {
+                                text: "我的设备";
+                                font-size: 13.5px;
+                                font-weight: 600;
+                                color: #1d2129;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Image {
+                                    width: 12px; height: 12px;
+                                    source: root.uu-devices-expanded
+                                        ? @image-url("icons/chevron-up.svg")
+                                        : @image-url("icons/chevron-down.svg");
+                                    image-fit: contain;
+                                    opacity: 0.65;
+                                }
+                            }
+                        }
+                        sec-dev-t := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.uu-devices-expanded = !root.uu-devices-expanded; }
+                        }
+                    }
+
+                    if root.uu-devices-expanded && root.account-logged-in: VerticalLayout {
+                        spacing: 3px;
+
+                        for dev[idx] in root.account-devices: dev-row := Rectangle {
+                            private property <bool> selected: root.uu-nav-page == 0 && root.uu-clamped-device-index == idx;
+                            private property <bool> controlled-by-other: dev.in-control && !dev.controlled-by-self;
+                            height: 40px;
+                            border-radius: 8px;
+                            background: self.selected ? #e2e5ea
+                                : dev-row-t.has-hover ? #eceef2 : transparent;
+                            animate background { duration: 100ms; }
+
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 8px;
+                                spacing: 8px;
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 6px;
+                                        height: 6px;
+                                        border-radius: 3px;
+                                        background: dev.controlled-by-self ? #2b7fff
+                                            : dev-row.controlled-by-other ? #f59e0b
+                                            : dev.online || dev.is-local ? #22c55e : transparent;
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    UuOsBadge {
+                                        os-kind: dev.os-kind;
+                                        online: dev.online || dev.is-local;
+                                        badge-size: 24px;
+                                    }
+                                }
+
+                                Text {
+                                    text: dev.alias != "" ? dev.alias
+                                        : (dev.hostname != "" ? dev.hostname : dev.formatted-id);
+                                    font-size: 13.5px;
+                                    font-weight: dev-row.selected ? 600 : 400;
+                                    color: dev.online || dev.is-local ? #1d2129 : #8c9199;
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    overflow: elide;
+                                    vertical-alignment: center;
+                                }
+
+                                if dev.controlled-by-self || dev-row.controlled-by-other || dev.is-local: VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: pill-t.preferred-width + 12px;
+                                        height: 19px;
+                                        border-radius: 9.5px;
+                                        background: dev.controlled-by-self ? #eff6ff
+                                            : dev-row.controlled-by-other ? #fff7ed : #eef1f5;
+                                        border-width: 1px;
+                                        border-color: dev.controlled-by-self ? #60a5fa
+                                            : dev-row.controlled-by-other ? #f59e0b : #d5dbe4;
+                                        pill-t := Text {
+                                            text: dev.controlled-by-self ? "控制中"
+                                                : dev-row.controlled-by-other ? "被控中" : "本机";
+                                            font-size: 10px;
+                                            font-weight: 500;
+                                            color: dev.controlled-by-self ? #2563eb
+                                                : dev-row.controlled-by-other ? #b45309 : #64748b;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+
+                            dev-row-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.menu-open = false;
+                                    root.uu-header-more-open = false;
+                                    root.uu-selected-device-index = idx;
+                                    root.uu-nav-page = 0;
+                                    root.id-connect-view = false;
+                                }
+                            }
+                        }
+                    }
+
+                    if root.uu-devices-expanded && !root.account-logged-in: Rectangle {
+                        private property <bool> selected: root.uu-nav-page == 4 || root.uu-nav-page == 0;
+                        height: 38px;
+                        border-radius: 8px;
+                        background: self.selected ? #e2e5ea
+                            : login-nav-t.has-hover ? #eceef2 : transparent;
+                        HorizontalLayout {
+                            padding-left: 24px;
+                            padding-right: 10px;
+                            spacing: 9px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 22px; height: 22px; border-radius: 6px; background: #2b7fff;
+                                    Image {
+                                        x: 4px; y: 4px; width: 14px; height: 14px;
+                                        source: @image-url("icons/uu-os-windows.svg");
+                                        image-fit: contain;
+                                    }
+                                }
+                            }
+                            Text {
+                                text: "登录账号同步设备";
+                                font-size: 13px;
+                                font-weight: 500;
+                                color: #1d2129;
+                                vertical-alignment: center;
+                            }
+                        }
+                        login-nav-t := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.menu-open = false;
+                                root.uu-header-more-open = false;
+                                root.uu-nav-page = 4;
+                                root.id-connect-view = false;
+                                root.account-open-panel();
+                            }
+                        }
+                    }
+
+                    if root.uu-devices-expanded: all-nav-row := Rectangle {
+                        private property <bool> selected: root.uu-nav-page == 1;
+                        height: 38px;
+                        border-radius: 8px;
+                        background: self.selected ? #e2e5ea
+                            : all-nav-t.has-hover ? #eceef2 : transparent;
+                        HorizontalLayout {
+                            padding-left: 24px;
+                            padding-right: 10px;
+                            spacing: 9px;
+                            VerticalLayout {
+                                alignment: center;
+                                Image {
+                                    width: 22px; height: 22px;
+                                    source: @image-url("icons/uu-all-devices.svg");
+                                    image-fit: contain;
+                                }
+                            }
+                            Text {
+                                text: "全部设备";
+                                font-size: 13.5px;
+                                font-weight: all-nav-row.selected ? 600 : 400;
+                                color: #1d2129;
+                                vertical-alignment: center;
+                            }
+                        }
+                        all-nav-t := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.menu-open = false;
+                                root.uu-header-more-open = false;
+                                root.uu-nav-page = 1;
+                                root.id-connect-view = false;
+                                root.account-open-panel();
+                            }
+                        }
+                    }
+
+                    Rectangle { height: 8px; }
+
+                    // Section 2: 远程协助
+                    Rectangle {
+                        height: 36px;
+                        border-radius: 8px;
+                        background: sec-ast-t.has-hover ? #eceef2 : transparent;
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 8px;
+                            spacing: 8px;
+                            VerticalLayout {
+                                alignment: center;
+                                Image {
+                                    width: 17px; height: 17px;
+                                    source: @image-url("icons/uu-assist.svg");
+                                    image-fit: contain;
+                                }
+                            }
+                            Text {
+                                text: "远程协助";
+                                font-size: 13.5px;
+                                font-weight: 600;
+                                color: #1d2129;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Image {
+                                    width: 12px; height: 12px;
+                                    source: root.uu-assist-expanded
+                                        ? @image-url("icons/chevron-up.svg")
+                                        : @image-url("icons/chevron-down.svg");
+                                    image-fit: contain;
+                                    opacity: 0.65;
+                                }
+                            }
+                        }
+                        sec-ast-t := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.uu-assist-expanded = !root.uu-assist-expanded; }
+                        }
+                    }
+
+                    if root.uu-assist-expanded: VerticalLayout {
+                        spacing: 3px;
+
+                        assist-nav-row := Rectangle {
+                            private property <bool> selected: root.uu-nav-page == 2;
+                            height: 38px;
+                            border-radius: 8px;
+                            background: self.selected ? #e2e5ea
+                                : assist-nav-t.has-hover ? #eceef2 : transparent;
+                            HorizontalLayout {
+                                padding-left: 24px;
+                                padding-right: 10px;
+                                spacing: 9px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Image {
+                                        width: 22px; height: 22px;
+                                        source: @image-url("icons/uu-assist-start.svg");
+                                        image-fit: contain;
+                                    }
+                                }
+                                Text {
+                                    text: "开始协助";
+                                    font-size: 13.5px;
+                                    font-weight: assist-nav-row.selected ? 600 : 400;
+                                    color: #1d2129;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            assist-nav-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.menu-open = false;
+                                    root.uu-header-more-open = false;
+                                    root.uu-nav-page = 2;
+                                    root.id-connect-view = true;
+                                }
+                            }
+                        }
+
+                        fav-nav-row := Rectangle {
+                            private property <bool> selected: root.uu-nav-page == 3;
+                            height: 38px;
+                            border-radius: 8px;
+                            background: self.selected ? #e2e5ea
+                                : fav-nav-t.has-hover ? #eceef2 : transparent;
+                            HorizontalLayout {
+                                padding-left: 24px;
+                                padding-right: 10px;
+                                spacing: 9px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Image {
+                                        width: 22px; height: 22px;
+                                        source: @image-url("icons/uu-favorites.svg");
+                                        image-fit: contain;
+                                    }
+                                }
+                                Text {
+                                    text: "收藏设备";
+                                    font-size: 13.5px;
+                                    font-weight: fav-nav-row.selected ? 600 : 400;
+                                    color: #1d2129;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            fav-nav-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.menu-open = false;
+                                    root.uu-header-more-open = false;
+                                    root.uu-nav-page = 3;
+                                    root.id-connect-view = false;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Compact Sidebar Bottom Connection & Version Bar
+            Rectangle {
+                x: 0px;
+                y: parent.height - 36px;
+                width: parent.width - 1px;
+                height: 36px;
+                background: #f2f4f7;
+
+                Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: #e8eaef; }
+
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 12px;
+                    spacing: 7px;
+
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 7px; height: 7px; border-radius: 3.5px;
+                            background: root.lan-mode
+                                ? (root.lan-message != "" || root.lan-listener-error != "" ? #d6932b
+                                    : root.lan-listening ? #22c55e : #9ca3af)
+                                : root.uu-signal-online ? #22c55e
+                                : root.host-presence == HostPresence.checking || root.signal-tls-error || root.signal-reconnecting
+                                    ? #f59e0b : #ef4444;
+                        }
+                    }
+
+                    Text {
+                        min-width: 0px;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                        text: root.lan-mode ? (root.lan-listening ? "局域网就绪" : "局域网模式")
+                            : root.uu-signal-online ? ("v" + root.current-version)
+                            : root.signal-reconnecting ? "重连中…"
+                            : "未连接服务器";
+                        font-size: 11px;
+                        color: #6b7280;
+                        vertical-alignment: center;
+                    }
+
+                    if root.uu-show-version && root.update-available: VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: upd-p-t.preferred-width + 12px;
+                            height: 19px;
+                            border-radius: 9.5px;
+                            background: upd-p-touch.has-hover ? #bfdbfe : #dbeafe;
+                            upd-p-t := Text {
+                                text: "有更新";
+                                font-size: 10px;
+                                font-weight: 600;
+                                color: #1d4ed8;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            upd-p-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.about-open = true; }
+                            }
+                        }
+                    }
+
+                    if !root.lan-mode && !root.uu-signal-online: VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 40px;
+                            height: 20px;
+                            border-radius: 6px;
+                            background: rec-touch.has-hover ? #dbeafe : #eff6ff;
+                            Text {
+                                text: "重连";
+                                font-size: 10px;
+                                font-weight: 600;
+                                color: #2563eb;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            rec-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.copy-feedback = CopyFeedback.idle;
+                                    if root.identity-rejected { root.confirm-registration = true; }
+                                    else { root.signal-reconnect-requested(false); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Right hairline divider separating sidebar and white workspace
+            Rectangle {
+                x: parent.width - 1px;
+                y: 0px;
+                width: 1px;
+                height: parent.height;
+                background: #eceef2;
             }
         }
-        connection-mode-switch := ModeSwitch {
-            visible: !root.gallery-mode && root.id-connect-view && root.ip-direct-enabled;
-            x: home-view-switch.x + home-view-switch.width + 8px; y: 6px;
-            enabled: !root.connection-pending && !root.lan-connecting;
-            checked: root.lan-mode;
-            left-label: GalleryStrings.texts[67];
-            right-label: GalleryStrings.texts[66];
-            tooltip: root.lan-mode ? GalleryStrings.texts[63] : GalleryStrings.texts[64];
-            accessible-label: GalleryStrings.texts[65];
-            z: 8;
-            toggled(lan) => { root.select-connection-mode(lan); }
+
+        // === UU Remote Top Header Bar (Right Workspace, 60px, white) ===
+        if !root.gallery-mode: Rectangle {
+            x: root.uu-sidebar-width;
+            y: 0px;
+            width: parent.width - root.uu-sidebar-width;
+            height: 60px;
+            background: white;
+            z: 6;
+
+            Rectangle {
+                x: 0px; y: parent.height - 1px; width: parent.width; height: 1px;
+                background: #f0f1f4;
+            }
+
+            // Contextual Left Title
+            if root.uu-nav-page == 0 && root.uu-has-selected-device: HorizontalLayout {
+                x: 24px;
+                y: 0px;
+                width: parent.width - 250px;
+                height: parent.height;
+                spacing: 10px;
+                alignment: start;
+
+                VerticalLayout {
+                    alignment: center;
+                    hdr-status-pill := Rectangle {
+                        private property <bool> other-ctrl: root.uu-current-device.in-control && !root.uu-current-device.controlled-by-self;
+                        private property <bool> is-on: root.uu-current-device.online || root.uu-current-device.is-local;
+                        width: hdr-st-lbl.preferred-width + 26px;
+                        height: 26px;
+                        border-radius: 13px;
+                        background: root.uu-current-device.controlled-by-self ? #eff6ff
+                            : self.other-ctrl ? #fff7ed
+                            : self.is-on ? #181a1f : #f1f3f5;
+
+                        HorizontalLayout {
+                            alignment: center;
+                            padding-left: 9px;
+                            padding-right: 10px;
+                            spacing: 5px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 7px; height: 7px; border-radius: 3.5px;
+                                    background: root.uu-current-device.controlled-by-self ? #2b7fff
+                                        : hdr-status-pill.other-ctrl ? #f59e0b
+                                        : hdr-status-pill.is-on ? #22c55e : #9ca3af;
+                                }
+                            }
+                            hdr-st-lbl := Text {
+                                text: root.uu-current-device.controlled-by-self ? "控制中"
+                                    : hdr-status-pill.other-ctrl ? "被控中"
+                                    : hdr-status-pill.is-on ? "在线" : "离线";
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: root.uu-current-device.controlled-by-self ? #1d4ed8
+                                    : hdr-status-pill.other-ctrl ? #b45309
+                                    : hdr-status-pill.is-on ? white : #6b7280;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    text: root.uu-current-device.alias != "" ? root.uu-current-device.alias
+                        : (root.uu-current-device.hostname != "" ? root.uu-current-device.hostname : root.uu-current-device.formatted-id);
+                    font-size: 16px;
+                    font-weight: 600;
+                    color: #111827;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 28px;
+                        height: 28px;
+                        border-radius: 7px;
+                        background: hdr-more-t.pressed ? #e6e9ef : hdr-more-t.has-hover ? #f2f4f8 : transparent;
+                        Image {
+                            x: 5px; y: 5px; width: 18px; height: 18px;
+                            source: @image-url("icons/uu-dots-v.svg");
+                            image-fit: contain;
+                        }
+                        hdr-more-t := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.menu-open = false;
+                                root.uu-header-more-open = !root.uu-header-more-open;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if !(root.uu-nav-page == 0 && root.uu-has-selected-device): HorizontalLayout {
+                x: 24px;
+                y: 0px;
+                width: parent.width - 250px;
+                height: parent.height;
+                spacing: 14px;
+                alignment: start;
+
+                Text {
+                    text: root.uu-nav-page == 2 ? "远程协助"
+                        : root.uu-nav-page == 1 ? "全部设备"
+                        : root.uu-nav-page == 3 ? "收藏设备"
+                        : root.account-logged-in ? "账号中心" : "账号登录";
+                    font-size: 16px;
+                    font-weight: 600;
+                    color: #111827;
+                    vertical-alignment: center;
+                }
+
+                if root.uu-nav-page == 2 && root.ip-direct-enabled: VerticalLayout {
+                    alignment: center;
+                    connection-mode-switch := ModeSwitch {
+                        enabled: !root.connection-pending && !root.lan-connecting;
+                        checked: root.lan-mode;
+                        left-label: GalleryStrings.texts[67];
+                        right-label: GalleryStrings.texts[66];
+                        tooltip: root.lan-mode ? GalleryStrings.texts[63] : GalleryStrings.texts[64];
+                        accessible-label: GalleryStrings.texts[65];
+                        toggled(lan) => { root.select-connection-mode(lan); }
+                    }
+                }
+            }
         }
-        open-gallery-button := WorkbenchButton {
+
+        // Top-right 4 circular UU icon buttons + incoming controller indicator (anchored in content-layer)
+        menu-button := UuCircleIconButton {
             visible: !root.gallery-mode;
-            x: (root.id-connect-view && root.ip-direct-enabled)
-                ? connection-mode-switch.x + connection-mode-switch.width + 8px
-                : home-view-switch.x + home-view-switch.width + 8px;
-            y: home-view-switch.y;
-            width: 80px; height: 28px;
-            normal-background: white;
-            text: GalleryStrings.texts[54];
+            x: parent.width - 20px - 36px;
+            y: 12px;
             z: 8;
-            clicked => { root.open-gallery(); }
+            icon-source: @image-url("icons/uu-menu.svg");
+            active: root.menu-open;
+            accessible-text: GalleryStrings.texts[68];
+            clicked => {
+                root.uu-header-more-open = false;
+                root.gallery-action("release", "");
+                root.menu-open = !root.menu-open;
+            }
         }
+
+        uu-user-button := UuCircleIconButton {
+            visible: !root.gallery-mode;
+            x: menu-button.x - 46px;
+            y: 12px;
+            z: 8;
+            icon-source: @image-url("icons/uu-user.svg");
+            active: root.uu-nav-page == 4;
+            show-dot: root.account-logged-in;
+            dot-color: #22c55e;
+            accessible-text: "账号中心";
+            clicked => {
+                root.menu-open = false;
+                root.uu-header-more-open = false;
+                root.uu-nav-page = 4;
+                root.id-connect-view = false;
+                root.account-open-panel();
+            }
+        }
+
+        uu-bell-button := UuCircleIconButton {
+            visible: !root.gallery-mode;
+            x: uu-user-button.x - 46px;
+            y: 12px;
+            z: 8;
+            icon-source: @image-url("icons/uu-bell.svg");
+            active: root.messages-open;
+            badge-text: root.announcement-unread > 0 ? root.announcement-unread-label
+                : root.update-available ? "1" : "";
+            accessible-text: MessageStrings.messages;
+            clicked => {
+                root.menu-open = false;
+                root.uu-header-more-open = false;
+                if root.announcement-unread > 0 || !root.update-available {
+                    root.open-messages();
+                    root.messages-open = true;
+                } else {
+                    root.about-open = true;
+                }
+            }
+        }
+
+        open-gallery-button := UuCircleIconButton {
+            visible: !root.gallery-mode;
+            x: uu-bell-button.x - 46px;
+            y: 12px;
+            z: 8;
+            icon-source: @image-url("icons/uu-gallery.svg");
+            accessible-text: GalleryStrings.texts[54];
+            clicked => {
+                root.menu-open = false;
+                root.uu-header-more-open = false;
+                root.open-gallery();
+            }
+        }
+
         controlled-button := WorkbenchButton {
             visible: !root.gallery-mode && root.controllers.length > 0;
-            x: menu-button.x - self.width - 8px;
-            y: menu-button.y + (menu-button.height - self.height) / 2;
+            x: open-gallery-button.x - self.width - 10px;
+            y: 17px;
             z: 8;
             width: badge-content.preferred-width; height: 26px;
             normal-background: #fff1d4; hover-background: #ffe7b5; pressed-background: #ffdc98;
@@ -1523,7 +2245,7 @@ export component MainWindow inherits Window {
             tooltip-suppressed: root.controller-panel-open;
             accessible-expandable: true;
             accessible-expanded: root.controller-panel-open;
-            clicked => { root.menu-open = false; root.controller-panel-open = !root.controller-panel-open; }
+            clicked => { root.menu-open = false; root.uu-header-more-open = false; root.controller-panel-open = !root.controller-panel-open; }
             badge-content := HorizontalLayout {
                 alignment: center; padding-left: 9px; padding-right: 8px; spacing: 4px;
                 Text {
@@ -1542,49 +2264,59 @@ export component MainWindow inherits Window {
                 }
             }
         }
-        menu-button := WorkbenchButton {
-            visible: !root.gallery-mode;
-            x: parent.width - 56px; y: open-gallery-button.y;
-            width: 36px; height: 28px;
-            normal-background: white;
-            icon: FontAwesomeIcons.bars;
-            tooltip: GalleryStrings.texts[68];
-            z: 8;
-            clicked => { root.gallery-action("release", ""); root.menu-open = !root.menu-open; }
-        }
-        if !root.gallery-mode && root.announcement-unread > 0: FlatSurface {
-            x: menu-button.x + menu-button.width - self.width + 4px;
-            y: menu-button.y - 1px;
-            width: max(16px, unread-badge-label.preferred-width + 8px);
-            height: 16px;
-            border-radius: 8px;
-            outline-color: UiSurface.edge;
-            background: #d92d20;
-            z: 9;
-            accessible-role: button;
-            accessible-label: MessageStrings.messages + " · " + MessageStrings.unread + " " + root.announcement-unread;
-            accessible-action-default => { root.menu-open = !root.menu-open; }
-            unread-badge-label := Text {
-                text: root.announcement-unread-label;
-                color: white;
-                font-size: 10px;
-                font-weight: 600;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                accessible-role: none;
-            }
-            TouchArea {
-                mouse-cursor: pointer;
-                clicked => { root.gallery-action("release", ""); root.menu-open = !root.menu-open; }
-            }
+
+        // === Right Main View 0: Selected Device Hero (1:1 Screenshot 1) ===
+        if !root.gallery-mode && root.uu-nav-page == 0 && root.uu-has-selected-device: UuDeviceHeroView {
+            x: root.uu-sidebar-width;
+            y: 60px;
+            width: parent.width - root.uu-sidebar-width;
+            height: parent.height - 60px - config-notice.height;
+            device: root.uu-current-device;
+            busy: root.account-busy;
+            status-message: root.account-status-message;
+            error-message: root.account-error-message;
+            connect-desktop(id) => { root.account-connect-device(id); }
+            connect-watch(id) => { root.account-connect-watch(id); }
+            open-files(id) => { root.account-open-files(id); }
+            edit-device(dev) => { root.uu-open-edit-device(dev); }
+            delete-device(id) => { root.account-delete-device(id); }
+            copy-device-id(id) => { root.copy-text(id); }
+            open-add-device => { root.uu-open-add-device(); }
+            refresh-devices => { root.account-refresh-devices(); }
         }
 
-        AccountHomeView {
-            visible: !root.gallery-mode && !root.id-connect-view;
-            x: 20px;
-            y: 42px;
-            width: parent.width - 40px;
-            height: parent.height - 28px - 44px - config-notice.height;
+        // === Right Main View 1: All Devices ===
+        if !root.gallery-mode && (root.uu-nav-page == 1 || (root.uu-nav-page == 0 && root.account-logged-in && !root.uu-has-selected-device)): UuAllDevicesView {
+            x: root.uu-sidebar-width;
+            y: 60px;
+            width: parent.width - root.uu-sidebar-width;
+            height: parent.height - 60px - config-notice.height;
+            devices: root.account-devices;
+            logged-in: root.account-logged-in;
+            busy: root.account-busy;
+            auto-bind-local: root.account-auto-bind-local;
+            local-bound: root.account-local-bound;
+            status-message: root.account-status-message;
+            error-message: root.account-error-message;
+            select-device(idx) => {
+                root.uu-selected-device-index = idx;
+                root.uu-nav-page = 0;
+            }
+            connect-device(id) => { root.account-connect-device(id); }
+            edit-device(dev) => { root.uu-open-edit-device(dev); }
+            delete-device(id) => { root.account-delete-device(id); }
+            refresh-devices => { root.account-refresh-devices(); }
+            open-add-device => { root.uu-open-add-device(); }
+            open-login => { root.uu-nav-page = 4; root.account-open-panel(); }
+            toggle-auto-bind(en, force) => { root.account-toggle-auto-bind(en, force); }
+        }
+
+        // === Right Main View 4: Account Login / Profile ===
+        if !root.gallery-mode && (root.uu-nav-page == 4 || (root.uu-nav-page == 0 && !root.account-logged-in)): UuAccountCenterView {
+            x: root.uu-sidebar-width;
+            y: 60px;
+            width: parent.width - root.uu-sidebar-width;
+            height: parent.height - 60px - config-notice.height;
             logged-in: root.account-logged-in;
             busy: root.account-busy;
             username: root.account-username;
@@ -1594,346 +2326,559 @@ export component MainWindow inherits Window {
             local-bound: root.account-local-bound;
             local-device-id: root.local-id;
             api-base-url <=> root.account-api-base-url;
-            devices: root.account-devices;
             status-message: root.account-status-message;
             error-message: root.account-error-message;
-            switch-to-id-connect => { root.id-connect-view = true; }
             login(u, p, base) => { root.account-login(u, p, base); }
             register(u, p, d, inv, base) => { root.account-register(u, p, d, inv, base); }
             logout => { root.account-logout(); }
-            refresh-devices => { root.account-refresh-devices(); }
-            toggle-auto-bind(enabled, force) => { root.account-toggle-auto-bind(enabled, force); }
-            connect-device(id) => { root.account-connect-device(id); }
-            save-device(is-edit, id, alias, group, pwd) => { root.account-save-device(is-edit, id, alias, group, pwd); }
-            delete-device(id) => { root.account-delete-device(id); }
+            toggle-auto-bind(en, force) => { root.account-toggle-auto-bind(en, force); }
+            go-assist => { root.uu-nav-page = 2; root.id-connect-view = true; }
         }
 
+        // === Right Main View 2: 远程协助 (1:1 Screenshot 2) ===
         Rectangle {
-            y: 0px; height: parent.height - 28px; visible: !root.gallery-mode && root.id-connect-view;
-        // Two balanced cards keep identity and connection actions distinct.
-        Rectangle {
-            x: 20px; y: 40px; width: parent.width - 40px; height: 208px;
-            // Button tooltips extend below these cards into the recent section.
-            z: 1;
-            local-card := WorkbenchCard {
-                x: 0px; y: 0px;
-                width: (parent.width - 16px) / 2; height: parent.height;
-                Text { x: 16px; y: 14px; width: parent.width - 32px; height: 24px; overflow: elide; text: UiStrings.local-desktop; font-size: 16px; font-weight: 600; color: WorkbenchStyle.text; }
-                Text { x: 16px; y: 38px; width: parent.width - 32px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[69] : GalleryStrings.texts[70]; font-size: 11px; color: WorkbenchStyle.muted; overflow: elide; }
-                local-address-label := Text { x: 16px; y: 68px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[71] : UiStrings.local-id; font-size: 12px; color: WorkbenchStyle.muted; vertical-alignment: top; }
-                lan-switch-ip-metrics := Text {
-                    visible: false; accessible-role: none;
-                    text: GalleryStrings.texts[72];
-                    font-size: 12px; font-weight: 500;
-                }
-                lan-edit-port-metrics := Text {
-                    visible: false; accessible-role: none;
-                    text: GalleryStrings.texts[73];
-                    font-size: 12px; font-weight: 500;
-                }
-                lan-switch-ip-action := WorkbenchButton {
-                    visible: root.lan-mode;
-                    x: local-address-label.x + local-address-label.preferred-width + 4px;
-                    y: local-address-label.y - 5px;
-                    width: lan-switch-ip-metrics.preferred-width + 20px; height: 22px;
-                    quiet: true; text: lan-switch-ip-metrics.text;
-                    text-size: 12px; text-color: WorkbenchStyle.accent;
-                    enabled: root.lan-mode && !root.lan-password-pending && root.lan-interfaces.length > 0;
-                    clicked => {
-                        if root.lan-port-dirty && !root.apply-lan-endpoint() { return; }
-                        lan-ip-picker.open-menu();
-                    }
-                }
-                WorkbenchButton {
-                    visible: root.lan-mode;
-                    x: lan-switch-ip-action.x + lan-switch-ip-action.width + 2px;
-                    y: lan-switch-ip-action.y;
-                    width: lan-edit-port-metrics.preferred-width + 20px; height: 22px;
-                    quiet: true; text: lan-edit-port-metrics.text;
-                    text-size: 12px; text-color: WorkbenchStyle.accent;
-                    enabled: root.lan-mode && !root.lan-password-pending && (root.lan-listen-all || root.lan-interfaces.length > 0);
-                    clicked => {
-                        // Moving from the editor to this action is still editing.
-                        root.lan-apply-pending = false;
-                        lan-port-editor.focus();
-                        lan-port-editor.select-all();
-                    }
-                }
-                local-address-field := FlatSurface {
-                    x: 16px; y: 90px; width: parent.width - 32px; height: 40px;
-                    // Reserve five port digits. Long IPv6 addresses elide at a
-                    // readable size; the picker and Copy retain the full value.
-                    private property <float> lan-font-scale: max(0.75, min(1,
-                        (copy-separator.x - 32px) / (lan-ip-metrics.preferred-width + lan-port-metrics.preferred-width)));
-                    lan-ip-metrics := Text {
-                        visible: false; accessible-role: none;
-                        text: root.lan-interface-labels[root.lan-interface-draft-index];
-                        font-size: 18px; font-weight: 600;
-                    }
-                    lan-port-metrics := Text {
-                        visible: false; accessible-role: none;
-                        text: "65535"; font-size: 18px; font-weight: 600;
-                    }
-                    // Raise the whole field: a child's z cannot escape its
-                    // parent's stacking order above the password actions and field.
-                    z: 2;
-                    background: ControlStyle.input-surface; border-radius: UiRadius.control;
-                    outline-color: !root.lan-mode ? UiSurface.edge
-                        : root.lan-endpoint-error != "" ? UiSurface.error
-                        : lan-ip-picker.has-focus || root.lan-port-editing ? UiSurface.focus
-                        : UiSurface.edge;
-                    animate outline-color { duration: 120ms; }
-                    id-metrics := Text {
-                        visible: false; accessible-role: none;
-                        text: root.local-id; font-size: 24px; font-weight: 600; letter-spacing: 1px;
-                    }
-                    if !root.lan-mode: Text {
-                        x: 12px; width: copy-separator.x - self.x - 4px; height: parent.height;
-                        text: root.local-id;
-                        font-size: id-metrics.font-size * min(1, self.width / max(1px, id-metrics.preferred-width));
-                        font-weight: 600; letter-spacing: self.font-size / 24; overflow: elide;
-                        color: WorkbenchStyle.text; vertical-alignment: center;
-                    }
-                    copy-separator := SurfaceSeparator { x: copy-button.x - 2px; y: 10px; width: 1px; height: parent.height - 20px; vertical: true; outline-color: UiSurface.separator; }
-                    lan-ip-picker := GroupFilter {
-                        visible: root.lan-mode;
-                        x: 4px; y: 2px;
-                        width: min(lan-ip-metrics.preferred-width * local-address-field.lan-font-scale + 16px,
-                            copy-separator.x - 16px - lan-port-metrics.preferred-width * local-address-field.lan-font-scale);
-                        height: parent.height - 4px;
-                        embedded: true; text-size: 18px * local-address-field.lan-font-scale;
-                        text-weight: 600; text-color: WorkbenchStyle.text;
-                        show-indicator: false;
-                        popup-min-width: max(160px, min(root.width - 80px, lan-ip-metrics.preferred-width + 40px));
-                        model: root.lan-interface-labels; system-count: 0;
-                        current-index <=> root.lan-interface-draft-index;
-                        enabled: root.lan-mode && !root.lan-password-pending && root.lan-interfaces.length > 0;
-                        normal-outline-color: UiSurface.edge;
-                        hover-outline-color: UiSurface.hover;
-                        focus-outline-color: WorkbenchStyle.accent;
-                        accessible-label: GalleryStrings.texts[74];
-                        selected(index) => {
-                            root.copy-feedback = CopyFeedback.idle;
-                            // Save the draft for its original IP before changing
-                            // the display. Selecting an IP never rebinds sockets.
-                            if root.lan-port-dirty && !root.apply-lan-endpoint() {
-                                root.lan-interface-draft-index = root.lan-interface-index;
-                                return;
+            visible: !root.gallery-mode && root.uu-nav-page == 2;
+            x: root.uu-sidebar-width;
+            y: 60px;
+            width: parent.width - root.uu-sidebar-width;
+            height: parent.height - 60px - config-notice.height;
+            background: white;
+
+            assist-scroll := ScrollView {
+                width: parent.width;
+                height: parent.height;
+                horizontal-scrollbar-policy: always-off;
+                vertical-scrollbar-policy: as-needed;
+                viewport-width: self.visible-width;
+                viewport-height: assist-col.preferred-height;
+
+                assist-col := VerticalLayout {
+                    width: assist-scroll.visible-width;
+                    padding-left: 28px;
+                    padding-right: 28px;
+                    padding-top: 24px;
+                    padding-bottom: 24px;
+                    spacing: 20px;
+
+                    // Card 1: 本设备
+                    Rectangle {
+                        border-radius: 12px;
+                        background: white;
+                        border-width: 1px;
+                        border-color: #e6e8ee;
+
+                        VerticalLayout {
+                            padding: 24px;
+                            spacing: 18px;
+
+                            // Card 1 Header: 本设备 + 允许他人远程协助开关
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Text {
+                                    text: "本设备";
+                                    font-size: 16px;
+                                    font-weight: 700;
+                                    color: #111827;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                }
+                                Text {
+                                    text: "允许他人远程协助";
+                                    font-size: 13px;
+                                    color: #374151;
+                                    vertical-alignment: center;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    UuToggleSwitch {
+                                        checked: !root.trusted-devices-only;
+                                        toggle-on-click: false;
+                                        toggled(allow) => { root.toggle-allow-assist(allow); }
+                                    }
+                                }
                             }
-                            if root.lan-select-address(root.lan-interfaces[index]) {
-                                root.lan-interface-index = index;
-                            } else {
-                                root.lan-access-warning-endpoint = root.lan-interfaces[index];
-                                root.lan-access-warning = root.lan-endpoint-error;
-                                root.lan-interface-draft-index = root.lan-interface-index;
+
+                            Rectangle { height: 1px; background: #f0f1f4; }
+
+                            // Card 1 Two-Column Credentials
+                            HorizontalLayout {
+                                spacing: 24px;
+
+                                // Left Column: 本设备 ID (or LAN IP:Port)
+                                VerticalLayout {
+                                    width: 224px;
+                                    spacing: 8px;
+
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Text {
+                                            text: root.lan-mode ? GalleryStrings.texts[71] : "本设备 ID";
+                                            font-size: 12px;
+                                            color: #6b7280;
+                                            vertical-alignment: center;
+                                        }
+                                        if root.uu-id-copied && !root.lan-mode: Text {
+                                            text: "已复制";
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            color: #16a34a;
+                                            vertical-alignment: center;
+                                        }
+                                        if root.lan-mode: Rectangle {
+                                            width: lan-sw-t.preferred-width + 8px;
+                                            height: 18px;
+                                            lan-sw-t := Text {
+                                                text: GalleryStrings.texts[72];
+                                                font-size: 11px;
+                                                color: #2b7fff;
+                                                vertical-alignment: center;
+                                            }
+                                            TouchArea {
+                                                mouse-cursor: pointer;
+                                                enabled: root.lan-mode && !root.lan-password-pending && root.lan-interfaces.length > 0;
+                                                clicked => {
+                                                    if root.lan-port-dirty && !root.apply-lan-endpoint() { return; }
+                                                    lan-ip-picker.open-menu();
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if !root.lan-mode: Rectangle {
+                                        height: 36px;
+                                        background: id-copy-t.has-hover ? #f4f6f9 : transparent;
+                                        border-radius: 6px;
+                                        Text {
+                                            x: 2px;
+                                            width: parent.width - 4px;
+                                            height: parent.height;
+                                            text: root.local-id != "" ? root.local-id : "—";
+                                            font-size: 26px;
+                                            font-weight: 700;
+                                            letter-spacing: 0.6px;
+                                            color: #111827;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        id-copy-t := TouchArea {
+                                            enabled: root.local-id != "";
+                                            mouse-cursor: pointer;
+                                            clicked => {
+                                                if root.copy-local-id() { root.uu-id-copied = true; }
+                                            }
+                                        }
+                                    }
+
+                                    // Keep lan-ip-picker available for LAN mode & Escape dismissal
+                                    Rectangle {
+                                        visible: root.lan-mode;
+                                        height: root.lan-mode ? 38px : 0px;
+                                        border-radius: 8px;
+                                        background: #f6f7f9;
+                                        border-width: 1px;
+                                        border-color: #dcdfe6;
+
+                                        HorizontalLayout {
+                                            padding-left: 8px;
+                                            padding-right: 8px;
+                                            spacing: 2px;
+
+                                            lan-ip-picker := GroupFilter {
+                                                horizontal-stretch: 1;
+                                                height: 34px;
+                                                embedded: true;
+                                                text-size: 14px;
+                                                text-weight: 600;
+                                                model: root.lan-interface-labels;
+                                                current-index <=> root.lan-interface-draft-index;
+                                                enabled: root.lan-mode && !root.lan-password-pending && root.lan-interfaces.length > 0;
+                                                selected(index) => {
+                                                    root.lan-interface-draft-index = index;
+                                                    root.apply-lan-endpoint();
+                                                }
+                                            }
+                                            Text { text: ":"; font-size: 14px; font-weight: 600; color: #374151; vertical-alignment: center; }
+                                            lan-port-editor := TextInput {
+                                                width: 54px;
+                                                height: 34px;
+                                                text <=> root.lan-local-port;
+                                                font-size: 14px;
+                                                font-weight: 600;
+                                                color: #111827;
+                                                input-type: InputType.number;
+                                                vertical-alignment: center;
+                                                enabled: root.lan-mode && !root.lan-password-pending && (root.lan-listen-all || root.lan-interfaces.length > 0);
+                                                edited => {
+                                                    root.lan-port-dirty = true;
+                                                    let cleaned = root.format-lan-port(self.text);
+                                                    self.text = cleaned;
+                                                }
+                                                accepted => { root.apply-lan-endpoint(); focus-sink.focus(); }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Right Column: 验证方式 & 密码 & 复制并分享
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 8px;
+
+                                    Text {
+                                        text: "验证方式：连接密码";
+                                        font-size: 12px;
+                                        color: #6b7280;
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        height: 36px;
+
+                                        Text {
+                                            text: root.active-password == "" ? "—"
+                                                : root.active-password-visible ? root.active-password : "••••••";
+                                            font-size: 26px;
+                                            font-weight: 700;
+                                            letter-spacing: 1.2px;
+                                            color: #111827;
+                                            vertical-alignment: center;
+                                        }
+
+                                        Rectangle { horizontal-stretch: 1; }
+
+                                        // Show/Hide Password Eye Icon
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                width: 30px; height: 30px; border-radius: 7px;
+                                                background: eye-t.has-hover ? #f0f2f6 : transparent;
+                                                Image {
+                                                    x: 6px; y: 6px; width: 18px; height: 18px;
+                                                    source: root.active-password-visible
+                                                        ? @image-url("icons/eye-slash.svg")
+                                                        : @image-url("icons/eye.svg");
+                                                    image-fit: contain;
+                                                }
+                                                eye-t := TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => {
+                                                        if root.lan-mode { root.lan-password-visible = !root.lan-password-visible; }
+                                                        else { root.toggle-password-visibility(); }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Custom Password Gear Icon
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                width: 30px; height: 30px; border-radius: 7px;
+                                                background: gear-t.has-hover ? #f0f2f6 : transparent;
+                                                Image {
+                                                    x: 6px; y: 6px; width: 18px; height: 18px;
+                                                    source: @image-url("icons/uu-gear.svg");
+                                                    image-fit: contain;
+                                                }
+                                                gear-t := TouchArea {
+                                                    enabled: root.lan-mode ? !root.lan-password-pending : !root.password-change-pending;
+                                                    mouse-cursor: pointer;
+                                                    clicked => { root.reset-password-open = true; }
+                                                }
+                                            }
+                                        }
+
+                                        // 复制并分享 Pill Button
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                width: 92px;
+                                                height: 32px;
+                                                border-radius: 7px;
+                                                background: share-t.pressed ? #dde2ea
+                                                    : share-t.has-hover ? #e6eaf1 : #eef0f4;
+                                                Text {
+                                                    text: root.uu-share-copied ? "已复制 ✓" : "复制并分享";
+                                                    font-size: 12.5px;
+                                                    font-weight: 500;
+                                                    color: root.uu-share-copied ? #16a34a : #1d2129;
+                                                    horizontal-alignment: center;
+                                                    vertical-alignment: center;
+                                                }
+                                                share-t := TouchArea {
+                                                    enabled: root.local-id != "";
+                                                    mouse-cursor: pointer;
+                                                    clicked => {
+                                                        if root.copy-text("CrossDesk 远程协助\n设备 ID: " + root.local-id
+                                                            + (root.active-password != "" ? "\n连接密码: " + root.active-password : "")) {
+                                                            root.uu-share-copied = true;
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        Text {
+                                            text: "点击齿轮可自定义固定密码";
+                                            font-size: 12px;
+                                            color: #9ca3af;
+                                            vertical-alignment: center;
+                                        }
+                                        Rectangle {
+                                            width: ref-pwd-t.preferred-width;
+                                            height: 18px;
+                                            ref-pwd-t := Text {
+                                                text: "刷新临时密码";
+                                                font-size: 12px;
+                                                color: #2b7fff;
+                                                vertical-alignment: center;
+                                            }
+                                            TouchArea {
+                                                enabled: root.lan-mode ? !root.lan-password-pending : !root.password-change-pending;
+                                                mouse-cursor: pointer;
+                                                clicked => {
+                                                    if root.lan-mode { root.lan-reset-password(); }
+                                                    else { root.refresh-password(); }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
-                    if root.lan-mode: Text {
-                        x: lan-ip-picker.x + lan-ip-picker.width - 4px; width: 6px; height: parent.height;
-                        text: ":"; font-size: 18px * local-address-field.lan-font-scale;
-                        font-weight: 600; color: WorkbenchStyle.text;
-                        horizontal-alignment: center; vertical-alignment: center;
-                    }
-                    lan-port-field := FlatSurface {
-                        visible: root.lan-mode;
-                        x: lan-ip-picker.x + lan-ip-picker.width + 2px; y: 2px;
-                        width: lan-port-metrics.preferred-width * local-address-field.lan-font-scale + 4px;
-                        height: parent.height - 4px;
-                        background: lan-port-editor.has-focus ? ControlStyle.input-focused
-                            : lan-port-hover.has-hover ? ControlStyle.hover : transparent;
-                        border-radius: UiRadius.control;
-                        outline-color: lan-port-editor.has-focus ? UiSurface.focus : transparent;
-                        animate background, outline-color { duration: 120ms; }
-                        lan-port-hover := TouchArea {
-                            enabled: root.lan-mode && !root.lan-password-pending;
-                            mouse-cursor: text;
-                            FocusScope {
-                                width: parent.width; height: parent.height;
-                                key-pressed(event) => {
-                                    if event.text == Key.Escape {
-                                        root.lan-apply-pending = false;
-                                        root.lan-port-dirty = false;
-                                        root.lan-local-port = root.lan-listener-port;
-                                        root.lan-endpoint-error = "";
-                                        focus-sink.focus();
-                                        return accept;
-                                    }
-                                    return reject;
+
+                    // Card 2: 远控伙伴设备
+                    Rectangle {
+                        border-radius: 12px;
+                        background: white;
+                        border-width: 1px;
+                        border-color: #e6e8ee;
+
+                        VerticalLayout {
+                            padding: 24px;
+                            spacing: 14px;
+
+                            VerticalLayout {
+                                spacing: 4px;
+                                Text {
+                                    text: "远控伙伴设备";
+                                    font-size: 16px;
+                                    font-weight: 700;
+                                    color: #111827;
                                 }
-                                lan-port-editor := TextInput {
-                                    x: 2px; width: parent.width - 4px; height: parent.height;
-                                    text <=> root.lan-local-port;
-                                    font-size: 18px * local-address-field.lan-font-scale; font-weight: 600;
-                                    input-type: InputType.number; color: WorkbenchStyle.text;
-                                    enabled: root.lan-mode && !root.lan-password-pending;
-                                    accessible-label: GalleryStrings.texts[75];
-                                    vertical-alignment: center; horizontal-alignment: left;
-                                    selection-foreground-color: white; selection-background-color: WorkbenchStyle.accent;
-                                    changed has-focus => {
-                                        root.lan-port-editing = self.has-focus;
-                                        // Opening the warning also moves focus: do not
-                                        // treat that as another attempt to save.
-                                        if !self.has-focus && root.lan-port-dirty && root.lan-access-warning == "" { root.lan-apply-pending = true; }
+                                Text {
+                                    text: root.lan-mode
+                                        ? "通过局域网目标设备的【IP:端口】与【密码】直接发起连接"
+                                        : "通过其他设备的【设备 ID】及【设备密码】启动远程控制";
+                                    font-size: 13px;
+                                    color: #6b7280;
+                                }
+                            }
+
+                            VerticalLayout {
+                                spacing: 8px;
+                                padding-top: 6px;
+
+                                Text {
+                                    text: root.lan-mode ? GalleryStrings.texts[234] : "伙伴的设备 ID";
+                                    font-size: 13px;
+                                    font-weight: 500;
+                                    color: #374151;
+                                }
+
+                                HorizontalLayout {
+                                    spacing: 16px;
+
+                                    Rectangle {
+                                        width: 268px;
+                                        height: 40px;
+                                        border-radius: 8px;
+                                        background: white;
+                                        border-width: 1px;
+                                        border-color: root.connection-input-error != "" ? #ef4444
+                                            : remote-id-editor.has-focus ? #2b7fff : #dcdfe6;
+                                        animate border-color { duration: 120ms; }
+
+                                        if root.remote-id-input == "": Text {
+                                            x: 12px;
+                                            width: parent.width - 24px;
+                                            height: parent.height;
+                                            text: root.lan-mode ? "例如 192.168.1.10:52888" : "请输入设备 ID";
+                                            font-size: 13.5px;
+                                            color: #9ca3af;
+                                            vertical-alignment: center;
+                                        }
+
+                                        remote-id-editor := TextInput {
+                                            x: 12px;
+                                            width: parent.width - 24px;
+                                            height: parent.height;
+                                            text <=> root.remote-id-input;
+                                            font-size: root.lan-mode ? 15px : 17px;
+                                            font-weight: 600;
+                                            letter-spacing: root.lan-mode ? 0px : 0.8px;
+                                            input-type: root.lan-mode ? InputType.text : InputType.number;
+                                            color: #111827;
+                                            accessible-label: root.lan-mode ? GalleryStrings.texts[234] : UiStrings.remote-id;
+                                            enabled: !root.connection-pending && !root.lan-connecting;
+                                            vertical-alignment: center;
+                                            selection-foreground-color: white;
+                                            selection-background-color: #2b7fff;
+                                            edited => {
+                                                root.connection-input-error = "";
+                                                let formatted = root.lan-mode ? self.text : root.format-remote-id(self.text);
+                                                self.text = formatted;
+                                                self.set-selection-offsets(
+                                                    formatted.character-count, formatted.character-count);
+                                            }
+                                            accepted => { root.submit-connection(); }
+                                        }
                                     }
-                                    edited => { root.lan-port-dirty = true; root.lan-endpoint-error = ""; root.copy-feedback = CopyFeedback.idle; }
-                                    accepted => { if root.apply-lan-endpoint() { focus-sink.focus(); } }
+
+                                    conn-submit-btn := Rectangle {
+                                        private property <bool> ready: root.remote-id-input != "" && !root.connection-pending && !root.lan-connecting;
+                                        width: 108px;
+                                        height: 40px;
+                                        border-radius: 8px;
+                                        background: !self.ready ? #eceef2
+                                            : conn-sub-t.pressed ? #1d64d8
+                                            : conn-sub-t.has-hover ? #256fe8 : #2b7fff;
+                                        animate background { duration: 120ms; }
+                                        Text {
+                                            text: root.connection-pending || root.lan-connecting ? "连接中…" : "连接";
+                                            font-size: 14px;
+                                            font-weight: 500;
+                                            color: conn-submit-btn.ready ? white : #9ca3af;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                        conn-sub-t := TouchArea {
+                                            enabled: conn-submit-btn.ready;
+                                            mouse-cursor: conn-submit-btn.ready ? pointer : default;
+                                            clicked => { root.submit-connection(); }
+                                        }
+                                    }
+                                }
+
+                                if root.connection-input-error != "": Text {
+                                    text: root.connection-input-error;
+                                    font-size: 12px;
+                                    color: #dc2626;
+                                    wrap: word-wrap;
                                 }
                             }
                         }
                     }
-                    copy-button := CopyButton {
-                        x: parent.width - self.width - 2px; y: 2px;
-                        feedback: root.copy-target == CopyTarget.address ? root.copy-feedback : CopyFeedback.idle;
-                        tooltip: root.lan-mode ? GalleryStrings.texts[76] : GalleryStrings.texts[77];
-                        success-description: root.lan-mode ? GalleryStrings.texts[103] : UiStrings.copied;
-                        enabled: !root.lan-mode || root.lan-listener-address != "";
-                        dismiss-feedback => { root.copy-feedback = CopyFeedback.idle; }
+                }
+            }
+        }
+
+        // === Header Overflow Menu for Selected Device (⋮) ===
+        if !root.gallery-mode && root.uu-header-more-open && root.uu-nav-page == 0 && root.uu-has-selected-device: TouchArea {
+            x: 0px; y: 0px; width: parent.width; height: parent.height; z: 19;
+            clicked => { root.uu-header-more-open = false; }
+        }
+        if !root.gallery-mode && root.uu-header-more-open && root.uu-nav-page == 0 && root.uu-has-selected-device: Rectangle {
+            x: root.uu-sidebar-width + 136px;
+            y: 52px;
+            width: 156px;
+            height: hdr-pop-col.preferred-height;
+            border-radius: 10px;
+            background: white;
+            border-width: 1px;
+            border-color: #e5e7eb;
+            z: 20;
+
+            TouchArea { width: parent.width; height: parent.height; }
+
+            hdr-pop-col := VerticalLayout {
+                padding: 6px;
+                spacing: 2px;
+
+                if !root.uu-current-device.is-local: Rectangle {
+                    height: 31px; border-radius: 6px;
+                    background: hp-conn.has-hover ? #f3f5f8 : transparent;
+                    Text { x: 10px; height: parent.height; text: "进入桌面"; font-size: 12.5px; color: #1d2129; vertical-alignment: center; }
+                    hp-conn := TouchArea {
+                        mouse-cursor: pointer;
                         clicked => {
-                            if root.lan-mode && root.lan-port-dirty && !root.apply-lan-endpoint() { return; }
-                            let copied = root.lan-mode ? root.lan-copy-text(root.lan-listener-address) : root.copy-local-id();
-                            root.show-copy-feedback(CopyTarget.address, copied);
-                        }
-                    }
-                    private property <string> edit-hint: !root.lan-mode || !root.main-unobstructed
-                        || root.lan-password-pending ? ""
-                        : lan-ip-picker.has-hover ? GalleryStrings.texts[78]
-                        : lan-port-hover.has-hover && !lan-port-editor.has-focus ? GalleryStrings.texts[79] : "";
-                    private property <bool> edit-hint-visible;
-                    changed edit-hint => { local-address-field.edit-hint-visible = false; }
-                    Timer {
-                        interval: 450ms;
-                        running: local-address-field.edit-hint != "" && !local-address-field.edit-hint-visible;
-                        triggered => { local-address-field.edit-hint-visible = true; }
-                    }
-                    if local-address-field.edit-hint != "" && local-address-field.edit-hint-visible: Rectangle {
-                        x: clamp((lan-ip-picker.has-hover ? lan-ip-picker.x + lan-ip-picker.width / 2
-                            : lan-port-field.x + lan-port-field.width / 2) - self.width / 2, 0px, parent.width - self.width);
-                        y: parent.height + 6px;
-                        width: min(parent.width, edit-hint-text.preferred-width + 20px);
-                        height: max(28px, edit-hint-text.preferred-height + 12px);
-                        background: #24324a; border-radius: UiRadius.control; z: 20;
-                        edit-hint-text := Text {
-                            x: 10px; y: 6px; width: parent.width - 20px; height: parent.height - 12px;
-                            text: local-address-field.edit-hint; font-size: 12px; color: white;
-                            wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center;
+                            root.uu-header-more-open = false;
+                            root.account-connect-device(root.uu-current-device.device-id);
                         }
                     }
                 }
-                HorizontalLayout {
-                    x: local-address-field.x; width: local-address-field.width;
-                    y: local-address-field.y + local-address-field.height + 2px; height: 24px;
-                    spacing: 2px; z: 1;
-                    Text {
-                        text: UiStrings.password; font-size: 12px; color: WorkbenchStyle.muted;
-                        vertical-alignment: center; horizontal-stretch: 1;
-                    }
-                    WorkbenchButton {
-                        width: 28px; height: parent.height; quiet: true;
-                        icon: root.active-password-visible ? FontAwesomeIcons.eye : FontAwesomeIcons.eye-slash;
-                        tooltip: root.active-password-visible ? GalleryStrings.texts[80] : GalleryStrings.texts[81];
-                        clicked => { if root.lan-mode { root.lan-password-visible = !root.lan-password-visible; } else { root.toggle-password-visibility(); } }
-                    }
-                    WorkbenchButton {
-                        width: 28px; height: parent.height; quiet: true;
-                        icon: FontAwesomeIcons.rotate; tooltip: UiStrings.refresh-password;
-                        enabled: root.lan-mode ? !root.lan-password-pending : !root.password-change-pending;
-                        clicked => { if root.lan-mode { root.lan-reset-password(); } else { root.refresh-password(); } }
-                    }
-                    WorkbenchButton {
-                        width: 28px; height: parent.height; quiet: true;
-                        icon: FontAwesomeIcons.pen;
-                        tooltip: GalleryStrings.texts[82];
-                        enabled: root.lan-mode ? !root.lan-password-pending : !root.password-change-pending;
-                        clicked => { root.reset-password-open = true; }
-                    }
-                }
-                FlatSurface {
-                    x: local-address-field.x; y: 158px;
-                    width: local-address-field.width; height: local-address-field.height;
-                    background: ControlStyle.input-surface; border-radius: UiRadius.control;
-                    outline-color: UiSurface.edge;
-                    Text {
-                        x: 12px; width: copy-separator.x - self.x - 4px; height: parent.height;
-                        text: root.active-password == "" ? "—" : root.active-password-visible ? root.active-password : "••••••";
-                        font-size: 20px; font-weight: 500; letter-spacing: 2px;
-                        color: WorkbenchStyle.text; vertical-alignment: center;
-                    }
-                    SurfaceSeparator {
-                        x: copy-separator.x; y: copy-separator.y; width: 1px; height: copy-separator.height;
-                        vertical: true; outline-color: UiSurface.separator;
-                    }
-                    CopyButton {
-                        x: copy-button.x; y: copy-button.y;
-                        feedback: root.copy-target == CopyTarget.password ? root.copy-feedback : CopyFeedback.idle;
-                        tooltip: GalleryStrings.texts[241];
-                        enabled: root.active-password != "" && !(root.lan-mode ? root.lan-password-pending : root.password-change-pending);
-                        dismiss-feedback => { root.copy-feedback = CopyFeedback.idle; }
-                        clicked => { root.show-copy-feedback(CopyTarget.password, root.copy-password(root.active-password)); }
-                    }
-                }
-            }
-            WorkbenchCard {
-                x: local-card.width + 16px; y: 0px; width: local-card.width; height: parent.height;
-                Text { x: 16px; y: 14px; width: parent.width - 32px; height: 24px; overflow: elide; text: UiStrings.remote-desktop; font-size: 16px; font-weight: 600; color: WorkbenchStyle.text; }
-                Text { x: 16px; y: 38px; width: parent.width - 32px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[235] : GalleryStrings.texts[84]; font-size: 11px; color: WorkbenchStyle.muted; overflow: elide; }
-                Text { x: 16px; y: 68px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[234] : UiStrings.remote-id; font-size: 12px; color: WorkbenchStyle.muted; }
-                FlatSurface {
-                    x: 16px; y: 90px; width: parent.width - 32px; height: 40px;
-                    background: remote-id-editor.has-focus ? ControlStyle.input-focused : ControlStyle.input-surface;
-                    border-radius: UiRadius.control;
-                    outline-color: root.connection-input-error != "" ? UiSurface.error : remote-id-editor.has-focus ? UiSurface.focus : UiSurface.edge;
-                    outline-focused: remote-id-editor.has-focus || root.connection-input-error != "";
-                    animate outline-color { duration: 120ms; }
-                    if root.remote-id-input == "": Text {
-                        x: 12px; width: parent.width - 24px; height: parent.height;
-                        text: root.lan-mode ? "home.example.net:52888" : GalleryStrings.texts[86];
-                        font-size: 13px; color: ControlStyle.input-placeholder; vertical-alignment: center;
-                    }
-                    remote-id-editor := TextInput {
-                        x: 12px; width: parent.width - 24px; height: parent.height;
-                        text <=> root.remote-id-input; font-size: root.lan-mode ? 18px : 24px; font-weight: 600; letter-spacing: root.lan-mode ? 0px : 1px;
-                        input-type: root.lan-mode ? InputType.text : InputType.number; color: WorkbenchStyle.text;
-                        accessible-label: root.lan-mode ? GalleryStrings.texts[234] : UiStrings.remote-id;
-                        enabled: !root.connection-pending && !root.lan-connecting;
-                        vertical-alignment: center;
-                        selection-foreground-color: white; selection-background-color: WorkbenchStyle.accent;
-                        edited => {
-                            root.connection-input-error = "";
-                            // Enforce the digit limit before the next frame can
-                            // render the text from typing, paste, or replacement.
-                            let formatted = root.lan-mode ? self.text : root.format-remote-id(self.text);
-                            self.text = formatted;
-                            // Formatted IDs are ASCII, so these are UTF-8 offsets.
-                            self.set-selection-offsets(
-                                formatted.character-count, formatted.character-count);
+                Rectangle {
+                    height: 31px; border-radius: 6px;
+                    background: hp-ed.has-hover ? #f3f5f8 : transparent;
+                    Text { x: 10px; height: parent.height; text: "编辑设备备注"; font-size: 12.5px; color: #1d2129; vertical-alignment: center; }
+                    hp-ed := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.uu-header-more-open = false;
+                            root.uu-open-edit-device(root.uu-current-device);
                         }
-                        accepted => { root.submit-connection(); }
                     }
                 }
-                Text {
-                    x: 16px; y: 133px; width: parent.width - 32px; height: 24px;
-                    text: root.connection-input-error != "" ? root.connection-input-error
-                        : root.lan-mode ? GalleryStrings.texts[87] : "";
-                    font-size: 11px; color: root.connection-input-error != "" ? #be3d42 : WorkbenchStyle.muted; wrap: word-wrap;
+                Rectangle {
+                    height: 31px; border-radius: 6px;
+                    background: hp-cp.has-hover ? #f3f5f8 : transparent;
+                    Text { x: 10px; height: parent.height; text: "复制设备 ID"; font-size: 12.5px; color: #1d2129; vertical-alignment: center; }
+                    hp-cp := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.uu-header-more-open = false;
+                            root.copy-text(root.uu-current-device.device-id);
+                        }
+                    }
                 }
-                WorkbenchButton {
-                    x: 16px; y: 158px; width: parent.width - 32px; height: 36px;
-                    primary: true;
-                    text: root.connection-pending || root.lan-connecting ? GalleryStrings.texts[56] : UiStrings.connect;
-                    enabled: !root.connection-pending && !root.lan-connecting;
-                    clicked => { root.submit-connection(); }
+                Rectangle {
+                    height: 31px; border-radius: 6px;
+                    background: hp-rm.has-hover ? #fef2f2 : transparent;
+                    Text { x: 10px; height: parent.height; text: "从账号中移除"; font-size: 12.5px; color: #dc2626; vertical-alignment: center; }
+                    hp-rm := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.uu-header-more-open = false;
+                            root.account-delete-device(root.uu-current-device.device-id);
+                        }
+                    }
                 }
             }
         }
 
-        // Recent connections: previews, presence badges, and separate primary/overflow actions.
+        // === Add / Edit Account Device Modal ===
+        if !root.gallery-mode && root.uu-form-open: UuDeviceFormModal {
+            x: 0px; y: 0px;
+            width: parent.width;
+            height: parent.height;
+            z: 35;
+            is-edit: root.uu-form-is-edit;
+            device-id <=> root.uu-form-device-id;
+            alias-text <=> root.uu-form-alias;
+            group-text <=> root.uu-form-group;
+            password-text <=> root.uu-form-password;
+            busy: root.account-busy;
+            save(is-edit, id, alias, grp, pwd) => {
+                root.account-save-device(is-edit, id, alias, grp, pwd);
+                root.uu-form-open = false;
+            }
+            cancel => { root.uu-form-open = false; }
+        }
+
+        // === Right Main View 3: 收藏设备 (Saved / Recent Connections) ===
         recent-panel := TouchArea {
-            y: 260px;
-            height: parent.height - self.y;
+            visible: !root.gallery-mode && root.uu-nav-page == 3;
+            x: root.uu-sidebar-width;
+            y: 60px;
+            width: parent.width - root.uu-sidebar-width;
+            height: parent.height - 60px - config-notice.height;
             // This observer survives model resets that destroy hovered cards
             // before their has-hover changed handler can dismiss the details.
-            private property <bool> preview-hovered: root.window-active && self.has-hover
+            private property <bool> preview-hovered: root.window-active && root.uu-nav-page == 3 && self.has-hover
                 && root.recent-tooltip-index >= 0
                 && root.recent-tooltip-index < root.recent-connections.length
                 && root.recent-connections[root.recent-tooltip-index].remote-id == root.recent-tooltip-id
@@ -1948,14 +2893,14 @@ export component MainWindow inherits Window {
             }
 
             recent-heading := Text {
-                x: 20px; y: 0px; height: 32px;
+                x: 28px; y: 20px; height: 32px;
                 width: min(self.preferred-width, recent-group-filter.x - history-switch.width - self.x - 24px);
                 text: UiStrings.recent-connections; font-size: 15px; font-weight: 600;
                 color: WorkbenchStyle.text; vertical-alignment: center; overflow: elide;
             }
             history-switch := ModeSwitch {
                 x: recent-heading.x + recent-heading.width + 12px;
-                y: (recent-heading.height - self.height) / 2;
+                y: recent-heading.y + (recent-heading.height - self.height) / 2;
                 width: 174px;
                 checked: root.recent-incoming;
                 left-label: GalleryStrings.texts[245];
@@ -1966,7 +2911,7 @@ export component MainWindow inherits Window {
             }
             recent-group-filter := GroupFilter {
                 visible: !root.lan-mode && !root.recent-incoming;
-                x: parent.width - self.width - 20px; y: 0px;
+                x: parent.width - self.width - 28px; y: 20px;
                 width: 155px; height: 32px;
                 normal-background: white;
                 normal-outline-color: UiSurface.edge;
@@ -1982,10 +2927,10 @@ export component MainWindow inherits Window {
             }
 
             recent-list := FlatSurface {
-                x: 20px;
-                y: 36px;
-                width: parent.width - 40px;
-                height: 142px;
+                x: 28px;
+                y: 62px;
+                width: parent.width - 56px;
+                height: 148px;
                 // A light flat surface groups the cards and their scrollbar.
                 background: root.recent-connections.length > 0 ? #f5f7fb : transparent;
                 outline-enabled: root.recent-connections.length > 0;
@@ -2267,8 +3212,6 @@ export component MainWindow inherits Window {
                 }
             }
         }
-
-        }
         gallery := GalleryView {
             y: 0px; width: parent.width;
             height: parent.height - self.y;
@@ -2322,7 +3265,7 @@ export component MainWindow inherits Window {
         // the startup correction is visible. Dialogs keep their usual priority.
         config-notice := Rectangle {
             visible: !root.gallery-mode && root.config-warning != "";
-            x: 0px; y: parent.height - 28px - self.height;
+            x: 0px; y: parent.height - self.height;
             width: parent.width;
             height: self.visible ? max(36px, notice-text.preferred-height + 12px) : 0px;
             background: #fff5df;
@@ -2338,84 +3281,6 @@ export component MainWindow inherits Window {
                 icon: FontAwesomeIcons.xmark;
                 tooltip: MessageStrings.close;
                 clicked => { root.config-warning = ""; }
-            }
-        }
-        // Show availability for the selected connection mode.
-        if !root.gallery-mode: status-bar := Rectangle {
-            private property <bool> online: root.host-presence == HostPresence.unused
-                ? root.signal-connected : root.host-presence == HostPresence.online;
-            private property <bool> show-version: root.lan-mode || (self.online && !root.signal-tls-error);
-            y: parent.height - 28px;
-            height: 28px;
-            background: white;
-            SurfaceSeparator {
-                y: 0px;
-                height: 1px;
-                outline-color: UiSurface.separator;
-            }
-            Rectangle {
-                x: 20px; y: 11px; width: 6px; height: 6px; border-radius: 3px;
-                background: root.lan-mode ? (root.lan-message != "" || root.lan-listener-error != "" ? #d6932b : root.lan-listening ? WorkbenchStyle.success : WorkbenchStyle.muted) : status-bar.online ? WorkbenchStyle.success : root.host-presence == HostPresence.checking || root.signal-tls-error || root.signal-reconnecting ? #d6932b : #d65252;
-            }
-            HorizontalLayout {
-                y: (parent.height - self.height) / 2;
-                height: self.preferred-height;
-                padding-left: 34px;
-                padding-right: 20px;
-                spacing: 8px;
-                Text {
-                    min-width: 0px;
-                    horizontal-stretch: 1;
-                    overflow: elide;
-                    text: root.lan-mode ? (root.lan-message != "" ? LanStrings.error-message(root.lan-message) : root.lan-listener-error != "" ? (root.lan-listener-address == "" ? "" : root.lan-listener-address + " · ") + LanStrings.error-message(root.lan-listener-error) : root.lan-listening ? GalleryStrings.texts[97] : root.lan-password-pending ? GalleryStrings.texts[98] : GalleryStrings.texts[99])
-                          : root.signal-tls-error ? UiStrings.tls-error
-                          : root.identity-rejected ? UiStrings.identity-rejected
-                          : root.host-presence == HostPresence.checking ? UiStrings.host-checking
-                          : root.host-presence == HostPresence.online ? UiStrings.host-online
-                          : root.host-presence == HostPresence.offline ? UiStrings.host-offline
-                          : root.signal-connected ? UiStrings.signal-connected
-                          : root.signal-reconnecting ? UiStrings.signal-reconnecting
-                          : UiStrings.signal-disconnected;
-                    color: WorkbenchStyle.muted;
-                    font-size: 11px;
-                    vertical-alignment: center;
-                }
-                if status-bar.show-version && root.update-available: WorkbenchButton {
-                    width: update-label-metrics.preferred-width + 20px;
-                    height: 18px; border-radius: 9px;
-                    text: UiStrings.new-version; text-size: 11px; text-color: #1d4ed8;
-                    normal-background: #dbeafe; normal-outline-color: #dbeafe;
-                    hover-background: #c9e0ff; pressed-background: #b4d2ff;
-                    accessible-label: UiStrings.new-version + " · " + UiStrings.about;
-                    clicked => { root.about-open = true; }
-                    update-label-metrics := Text {
-                        visible: false; text: UiStrings.new-version;
-                        font-size: 11px; font-weight: 500;
-                    }
-                }
-                if status-bar.show-version: Text {
-                    text: root.current-version;
-                    horizontal-stretch: 0;
-                    font-size: 11px; color: WorkbenchStyle.muted; vertical-alignment: center;
-                }
-                if !root.lan-mode && !status-bar.online: WorkbenchButton {
-                    width: max(64px, reconnect-label-metrics.preferred-width + 22px);
-                    height: 22px;
-                    text: UiStrings.signal-reconnect;
-                    text-size: 11px;
-                    text-color: WorkbenchStyle.accent;
-                    clicked => {
-                        root.copy-feedback = CopyFeedback.idle;
-                        if root.identity-rejected { root.confirm-registration = true; }
-                        else { root.signal-reconnect-requested(false); }
-                    }
-                    reconnect-label-metrics := Text {
-                        visible: false;
-                        text: UiStrings.signal-reconnect;
-                        font-size: 11px;
-                        font-weight: 500;
-                    }
-                }
             }
         }
     }

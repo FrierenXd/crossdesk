@@ -1221,6 +1221,9 @@ struct GuiApplication::SlintUi {
   uint64_t account_ui_revision = 0;
   std::string account_presence_signature;
   bool account_api_url_initialized = false;
+  std::unordered_map<std::string, slint::Image> account_hero_images;
+  std::unordered_set<std::string> pending_account_watch_ids;
+  std::unordered_set<std::string> pending_account_file_browser_ids;
   std::string connection_dialog_remote_id;
   bool connection_password_initialized = false;
   bool connection_dialog_gallery = false;
@@ -1965,7 +1968,44 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   });
   main->on_account_connect_device([this](slint::SharedString device_id) {
     if (account_manager_) {
+      const std::string norm = CompactPeerId(std::string(device_id));
+      if (ui_ && !norm.empty()) {
+        ui_->pending_account_watch_ids.erase(norm);
+        ui_->pending_account_file_browser_ids.erase(norm);
+      }
       account_manager_->RequestConnectDevice(std::string(device_id));
+    }
+  });
+  main->on_account_connect_watch([this](slint::SharedString device_id) {
+    const std::string raw = std::string(device_id);
+    const std::string norm = CompactPeerId(raw);
+    if (auto existing = FindRemoteSession(raw);
+        existing && !existing->closing_ && existing->connection_established_) {
+      existing->control_mouse_ = false;
+      existing->enable_mouse_control_ = false;
+      ShowStreamWindow(existing);
+      return;
+    }
+    if (account_manager_) {
+      if (ui_ && !norm.empty()) {
+        ui_->pending_account_watch_ids.insert(norm);
+      }
+      account_manager_->RequestConnectDevice(raw);
+    }
+  });
+  main->on_account_open_files([this](slint::SharedString device_id) {
+    const std::string raw = std::string(device_id);
+    const std::string norm = CompactPeerId(raw);
+    if (auto existing = FindRemoteSession(raw);
+        existing && !existing->closing_ && existing->connection_established_) {
+      OpenFileManager(existing->remote_id_);
+      return;
+    }
+    if (account_manager_) {
+      if (ui_ && !norm.empty()) {
+        ui_->pending_account_file_browser_ids.insert(norm);
+      }
+      account_manager_->RequestConnectDevice(raw);
     }
   });
   main->on_account_save_device([this](bool is_edit,
@@ -2139,6 +2179,26 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   });
   main->on_copy_password([this](slint::SharedString password) {
     return !password.empty() && clipboard_.SetLocalTextWithoutSync(std::string(password));
+  });
+  main->on_copy_text([this](slint::SharedString text) {
+    const std::string value(text);
+    if (value.empty()) return false;
+    if (clipboard_.SetLocalTextWithoutSync(value)) return true;
+    return SDL_SetClipboardText(value.c_str());
+  });
+  main->on_toggle_allow_assist([this, main](bool allow) {
+    const bool trusted_only = !allow;
+    if (trusted_only && !trusted_devices_) {
+      return false;
+    }
+    if (config_center_->SetTrustedDevicesOnly(trusted_only) != 0) {
+      return false;
+    }
+    main->set_trusted_devices_only(trusted_only);
+    if (ui_ && ui_->wall) {
+      ui_->wall->set_trusted_devices_only(trusted_only);
+    }
+    return true;
   });
   main->on_signal_reconnect_requested([this](bool register_device) {
 #ifdef _WIN32
@@ -4539,6 +4599,20 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   }
   view.was_visible = visible;
   const MiniRtcConnectionStatus status = props->connection_status_.load();
+  if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected && ui_) {
+    const std::string norm = CompactPeerId(props->remote_id_);
+    if (!norm.empty()) {
+      if (ui_->pending_account_watch_ids.erase(norm) > 0) {
+        props->control_mouse_ = false;
+        props->enable_mouse_control_ = false;
+      }
+      if (ui_->pending_account_file_browser_ids.count(norm) &&
+          transfers_.BrowserConnected(props->remote_id_)) {
+        ui_->pending_account_file_browser_ids.erase(norm);
+        OpenFileManager(props->remote_id_);
+      }
+    }
+  }
   bool remote_update_available = false;
   HostPlatform remote_platform = HostPlatform::Unknown;
   if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected) {
@@ -5185,6 +5259,21 @@ void GuiApplication::SyncAccountUi() {
   }
 
   const std::string local_id = CompactPeerId(client_id_);
+  const bool save_previews =
+      thumbnail_ && config_center_ && config_center_->IsSaveRemotePreviews();
+  std::unordered_map<std::string, std::filesystem::path> device_thumbnails;
+  if (save_previews) {
+    for (const auto& [_, conn] : recent_connections_) {
+      if (!conn.controller_id.empty() || conn.incoming_lan ||
+          !conn.lan.address.empty() || conn.image_path.empty()) {
+        continue;
+      }
+      const std::string norm = CompactPeerId(conn.remote_id);
+      if (!norm.empty() && device_thumbnails.find(norm) == device_thumbnails.end()) {
+        device_thumbnails.emplace(norm, conn.image_path);
+      }
+    }
+  }
   std::string presence_sig;
   std::vector<std::string> presence_ids;
   presence_ids.reserve(snap.devices.size());
@@ -5205,6 +5294,11 @@ void GuiApplication::SyncAccountUi() {
     presence_sig.push_back(in_control ? '1' : '0');
     presence_sig.push_back(controlled_by_self ? '1' : '0');
     presence_sig += controlled_by;
+    if (const auto thumb_it = device_thumbnails.find(d.device_id);
+        thumb_it != device_thumbnails.end()) {
+      presence_sig.push_back('|');
+      presence_sig += thumb_it->second.string();
+    }
     presence_sig.push_back(';');
     if (d.device_id != local_id) {
       presence_ids.push_back(d.device_id);
@@ -5234,15 +5328,38 @@ void GuiApplication::SyncAccountUi() {
   ui_->main->set_account_status_message(UiText(snap.status_message));
   ui_->main->set_account_error_message(UiText(snap.error_message));
 
+  const auto detect_os_kind = [](const std::string& os_raw) -> int {
+    std::string lower;
+    lower.reserve(os_raw.size());
+    for (unsigned char ch : os_raw) {
+      lower.push_back(static_cast<char>(std::tolower(ch)));
+    }
+    if (lower.find("mac") != std::string::npos ||
+        lower.find("darwin") != std::string::npos ||
+        lower.find("apple") != std::string::npos) {
+      return 1;
+    }
+    if (lower.find("linux") != std::string::npos ||
+        lower.find("ubuntu") != std::string::npos ||
+        lower.find("debian") != std::string::npos ||
+        lower.find("centos") != std::string::npos ||
+        lower.find("fedora") != std::string::npos ||
+        lower.find("harmony") != std::string::npos) {
+      return 2;
+    }
+    return 0;
+  };
+
   std::vector<ui::AccountDeviceItem> rows;
   rows.reserve(snap.devices.size());
   for (const auto& d : snap.devices) {
-    ui::AccountDeviceItem item;
+    ui::AccountDeviceItem item{};
     item.device_id = UiText(d.device_id);
     item.formatted_id = UiText(FormatPeerId(d.device_id.c_str()));
     item.alias = UiText(d.alias);
     item.hostname = UiText(d.hostname);
     item.os = UiText(d.os);
+    item.os_kind = detect_os_kind(d.os);
     item.group_name = UiText(d.group_name);
     item.relation = UiText(d.relation);
     item.has_password = d.has_password;
@@ -5256,8 +5373,35 @@ void GuiApplication::SyncAccountUi() {
     item.in_control = item.is_local ? local_in_control : d.in_control;
     item.controlled_by =
         UiText(item.is_local ? local_controlled_by : d.controlled_by);
+    item.has_thumbnail = false;
+    if (const auto thumb_it = device_thumbnails.find(d.device_id);
+        thumb_it != device_thumbnails.end()) {
+      const std::string path_key = thumb_it->second.string();
+      auto cached = ui_->account_hero_images.find(path_key);
+      if (cached == ui_->account_hero_images.end()) {
+        std::vector<unsigned char> rgba;
+        int img_w = 0;
+        int img_h = 0;
+        if (thumbnail_->DecodeImage(thumb_it->second, 640, 360, &rgba, &img_w,
+                                    &img_h)) {
+          slint::SharedPixelBuffer<slint::Rgba8Pixel> pixels(img_w, img_h);
+          std::memcpy(pixels.begin(), rgba.data(), rgba.size());
+          cached = ui_->account_hero_images
+                       .emplace(path_key, slint::Image(std::move(pixels)))
+                       .first;
+        }
+      }
+      if (cached != ui_->account_hero_images.end()) {
+        item.thumbnail = cached->second;
+        item.has_thumbnail = true;
+      }
+    }
     rows.push_back(std::move(item));
   }
+  std::stable_partition(rows.begin(), rows.end(),
+                        [](const ui::AccountDeviceItem& row) {
+                          return row.online || row.is_local;
+                        });
   ui_->account_device_model->set_vector(std::move(rows));
 }
 
@@ -5323,6 +5467,9 @@ void GuiApplication::PurgeAccountLocalTraces() {
     settings_.SaveRecentConnectionAliases();
   }
   if (ui_) {
+    ui_->account_hero_images.clear();
+    ui_->pending_account_watch_ids.clear();
+    ui_->pending_account_file_browser_ids.clear();
     const std::string current_input =
         CompactPeerId(std::string(ui_->main->get_remote_id_input()));
     if (!current_input.empty() && targets.count(current_input)) {

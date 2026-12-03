@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 280" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1d3557"/>
+      <stop offset="48%" stop-color="#2e4a72"/>
+      <stop offset="76%" stop-color="#6b5b7b"/>
+      <stop offset="100%" stop-color="#d98952"/>
+    </linearGradient>
+    <linearGradient id="glow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f4a261" stop-opacity="0.15"/>
+      <stop offset="50%" stop-color="#ffd166" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#f4a261" stop-opacity="0.1"/>
+    </linearGradient>
+    <linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1b263b"/>
+      <stop offset="100%" stop-color="#0d1321"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="280" fill="url(#sky)"/>
+  <ellipse cx="430" cy="215" rx="220" ry="65" fill="url(#glow)"/>
+  <path d="M0 198 Q95 170 190 192 T390 184 T560 195 L640 188 L640 280 L0 280 Z" fill="#1b2434" opacity="0.72"/>
+  <rect y="218" width="640" height="62" fill="url(#water)"/>
+  <g stroke="#f6c177" stroke-opacity="0.55" stroke-width="1.1">
+    <line x1="250" y1="68" x2="140" y2="215"/>
+    <line x1="250" y1="68" x2="165" y2="215"/>
+    <line x1="250" y1="68" x2="190" y2="215"/>
+    <line x1="250" y1="68" x2="215" y2="215"/>
+    <line x1="250" y1="68" x2="285" y2="215"/>
+    <line x1="250" y1="68" x2="310" y2="215"/>
+    <line x1="250" y1="68" x2="335" y2="215"/>
+    <line x1="400" y1="42" x2="290" y2="215"/>
+    <line x1="400" y1="42" x2="320" y2="215"/>
+    <line x1="400" y1="42" x2="350" y2="215"/>
+    <line x1="400" y1="42" x2="375" y2="215"/>
+    <line x1="400" y1="42" x2="430" y2="215"/>
+    <line x1="400" y1="42" x2="465" y2="215"/>
+    <line x1="400" y1="42" x2="500" y2="215"/>
+    <line x1="400" y1="42" x2="540" y2="215"/>
+    <line x1="550" y1="78" x2="475" y2="215"/>
+    <line x1="550" y1="78" x2="510" y2="215"/>
+    <line x1="550" y1="78" x2="590" y2="215"/>
+    <line x1="550" y1="78" x2="625" y2="215"/>
+  </g>
+  <polygon points="246,68 254,68 263,225 237,225" fill="#18202c"/>
+  <polygon points="395,42 405,42 416,225 384,225" fill="#151c27"/>
+  <polygon points="546,78 554,78 562,225 538,225" fill="#18202c"/>
+  <rect x="0" y="212" width="640" height="8" fill="#141b26"/>
+  <line x1="0" y1="212" x2="640" y2="212" stroke="#ffd166" stroke-width="2" stroke-opacity="0.8"/>
+  <g fill="#ffe29a">
+    <circle cx="160" cy="211" r="2"/><circle cx="205" cy="211" r="2"/><circle cx="295" cy="211" r="2"/>
+    <circle cx="345" cy="211" r="2"/><circle cx="445" cy="211" r="2"/><circle cx="495" cy="211" r="2"/>
+    <circle cx="585" cy="211" r="2"/>
+  </g>
+  <rect x="198" y="226" width="12" height="54" fill="#111722"/>
+  <rect x="394" y="226" width="14" height="54" fill="#0f141e"/>
+  <rect x="544" y="226" width="12" height="54" fill="#111722"/>
+</svg>
