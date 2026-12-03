@@ -25,6 +25,7 @@
 #include "features/input/remote_input_dispatcher.h"
 #include "features/settings/settings_manager.h"
 #include "features/settings/remote_resolution_store.h"
+#include "features/settings/remote_session_preferences_store.h"
 #include "network/lan/lan_session_manager.h"
 #include "privacy_controller.h"
 #include "runtime/gui_state.h"
@@ -201,6 +202,8 @@ class GuiRuntime : protected gui_detail::GuiState {
   void ReceiveDisplayResolutionStartup(const std::string& id, PeerEventHandler* source,
       std::vector<DisplayResolutionPreference> preferences);
   bool DisplayResolutionsReadyForCapture(const std::string& id = {});
+  void ApplyRememberedSessionPreferences(
+      const std::shared_ptr<RemoteSession>& props, bool apply_foreground_controls);
 
   void CloseRemoteSession(std::shared_ptr<RemoteSession> props);
   void CloseAllRemoteSessions();
@@ -341,6 +344,7 @@ class GuiRuntime : protected gui_detail::GuiState {
   FileTransferManager transfers_;
   SettingsManager settings_;
   RemoteResolutionStore remote_resolutions_;
+  RemoteSessionPreferencesStore remote_session_preferences_;
   KeyboardController keyboard_;
   RemoteInputDispatcher remote_input_;
   std::shared_ptr<PeerEventHandler> peer_events_;

@@ -234,6 +234,7 @@ struct RemoteSession {
   PrivacyStatus privacy_status_{};
   bool privacy_status_received_ = false;
   bool privacy_unlock_notice_ = false;
+  bool privacy_auto_apply_pending_ = false;
   bool privacy_desktop_available_ = true;
   bool privacy_command_pending_ = false;
   uint64_t privacy_command_tick_ = 0;
@@ -242,6 +243,8 @@ struct RemoteSession {
   bool remote_service_available_ = false;
   std::string remote_interactive_stage_;
   std::vector<DisplayInfo> display_info_list_;
+  int preferred_display_ = 0;
+  bool display_restore_pending_ = false;
   std::mutex display_resolution_mutex_;
   DisplayResolutionState display_resolution_;
   // Cursor snapshots arrive on the transport callback thread and are applied

@@ -530,4 +530,44 @@ void GuiRuntime::HandleRecentConnections() {
     }
   }
 }
+
+void GuiRuntime::ApplyRememberedSessionPreferences(
+    const std::shared_ptr<RemoteSession>& props, bool apply_foreground_controls) {
+  if (!props || props->device_preference_key_.empty()) return;
+  const auto saved = remote_session_preferences_.Get(props->device_preference_key_);
+  if (saved.video_settings && ValidVideoSettings(*saved.video_settings)) {
+    std::lock_guard lock(props->video_settings_mutex_);
+    props->video_settings_.quality = saved.video_settings->quality;
+    props->video_settings_.frame_rate = saved.video_settings->frame_rate;
+    props->video_settings_.preference = saved.video_settings->preference;
+  }
+  if (saved.show_stats) {
+    props->net_traffic_stats_button_pressed_ = *saved.show_stats;
+  }
+  {
+    std::lock_guard lock(props->remote_version_mutex_);
+    if (saved.selected_display && *saved.selected_display > 0) {
+      props->preferred_display_ = *saved.selected_display;
+      props->display_restore_pending_ = true;
+    } else {
+      props->preferred_display_ = 0;
+      props->display_restore_pending_ = false;
+    }
+  }
+  if (apply_foreground_controls) {
+    if (saved.audio_enabled) {
+      props->audio_capture_button_pressed_ = *saved.audio_enabled;
+    }
+    if (saved.control_mouse) {
+      props->control_mouse_ = *saved.control_mouse;
+      props->enable_mouse_control_ = *saved.control_mouse;
+    }
+    std::lock_guard lock(props->privacy_status_mutex_);
+    props->privacy_auto_apply_pending_ = saved.privacy_enabled.value_or(false);
+  } else {
+    std::lock_guard lock(props->privacy_status_mutex_);
+    props->privacy_auto_apply_pending_ = false;
+  }
+}
+
 } // namespace crossdesk

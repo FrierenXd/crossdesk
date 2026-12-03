@@ -1072,6 +1072,7 @@ struct GuiApplication::StreamView {
   int chrome_attempts = 30;
 #endif
   bool was_visible = false;
+  bool restore_fullscreen = false;
   slint::ComponentHandle<ui::StreamWindow> window = ui::StreamWindow::create();
 
   bool Visible() const {
@@ -1103,11 +1104,15 @@ struct GuiApplication::StreamView {
     if (width >= 640 && height >= 360) normal_size = {width, height};
   }
 
-  void SaveSize(ConfigCenter& config) {
+  void SaveSize(ConfigCenter& config,
+                RemoteSessionPreferencesStore& session_prefs) {
     if (position_attempts > 0) return;  // The window closed before its first show.
     ObserveWindowState();
     if (config.SetStreamWindowSize(session->device_preference_key_, normal_size) != 0)
       LOG_WARN("Could not save control window size");
+    if (!restore_fullscreen &&
+        !session_prefs.SetFullscreen(session->device_preference_key_, Fullscreen()))
+      LOG_WARN("Could not save control window fullscreen preference");
   }
 
   ~StreamView() {
@@ -1462,6 +1467,9 @@ bool GuiApplication::InitializeSettings() {
   if (!remote_resolutions_.Load(
           std::filesystem::path(cache_path_) / "remote_display_resolutions.json"))
     LOG_WARN("Could not load remembered remote display resolutions");
+  if (!remote_session_preferences_.Load(
+          std::filesystem::path(cache_path_) / "remote_session_preferences.json"))
+    LOG_WARN("Could not load remembered remote session preferences");
   localization_language_index_ =
       localization::detail::ClampLanguageIndex(language_button_value_);
   localization_language_ =
@@ -2767,6 +2775,8 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
     {
       std::lock_guard lock(props->remote_version_mutex_);
       if (index >= static_cast<int>(props->display_info_list_.size())) return;
+      props->preferred_display_ = index;
+      props->display_restore_pending_ = false;
     }
     props->selected_display_ = index;
     view.window->global<ui::RemoteCursor>().invoke_reset();
@@ -2775,6 +2785,9 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
       std::lock_guard lock(props->remote_cursor_state_mutex_);
       props->cursor_presentation_ = {};
     }
+    if (!remote_session_preferences_.SetSelectedDisplay(
+            props->device_preference_key_, index))
+      LOG_WARN("Could not save selected display preference");
     RemoteAction action{};
     action.type = ControlType::display_id;
     action.d = index;
@@ -2803,12 +2816,13 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
     MiniRtcSendReliableDataFrame(props->peer_, message.c_str(), message.size(),
                           props->control_data_label_.c_str());
   });
-  const auto send_privacy = [&view](bool relock) {
+  const auto send_privacy = [this, &view](bool relock) {
     const auto& props = view.session;
     if (!props->peer_ || (!relock && !props->control_mouse_) ||
         props->connection_status_.load() != MiniRtcConnectionStatus::MiniRtcConnectionConnected) return;
     RemoteAction action{};
     action.type = ControlType::privacy_command;
+    bool want_enable = false;
     {
       std::lock_guard lock(props->privacy_status_mutex_);
       const auto& status = props->privacy_status_;
@@ -2820,12 +2834,14 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
           now - props->privacy_status_tick_ <= 5000 &&
           (!props->privacy_command_pending_ || now - props->privacy_command_tick_ >= 15000);
       if (!props->privacy_desktop_available_ || !(relock ? can_lock : controls.can_toggle)) return;
+      want_enable = relock || !controls.active;
       action.pc.flag = relock ? PrivacyCommandFlag::lock
           : controls.active ? PrivacyCommandFlag::disable : PrivacyCommandFlag::enable;
       action.pc.block_local_input = true;
       props->privacy_command_pending_ = true;
       props->privacy_command_tick_ = now;
       props->privacy_request_revision_ = status.revision;
+      props->privacy_auto_apply_pending_ = false;
     }
     const auto message = action.to_json();
     if (MiniRtcSendReliableDataFrame(props->peer_, message.data(), message.size(),
@@ -2834,6 +2850,9 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
       props->privacy_command_pending_ = false;
       if (!relock) props->privacy_status_received_ = false;
       LOG_WARN("Privacy command send failed");
+    } else if (!remote_session_preferences_.SetPrivacyEnabled(
+                   props->device_preference_key_, want_enable)) {
+      LOG_WARN("Could not save privacy screen preference");
     }
   };
   stream->on_toggle_privacy([send_privacy] { send_privacy(false); });
@@ -2849,9 +2868,12 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
     }
     props->control_mouse_ = !props->control_mouse_;
     props->enable_mouse_control_ = props->control_mouse_;
+    if (!remote_session_preferences_.SetControlMouse(
+            props->device_preference_key_, props->control_mouse_))
+      LOG_WARN("Could not save mouse control preference");
     SetStreamKeyboardFocus(view, true);
   });
-  stream->on_change_video_settings([&view](int quality, int frame_rate_index,
+  stream->on_change_video_settings([this, &view](int quality, int frame_rate_index,
                                           int preference) {
     const auto& props = view.session;
     if (!props->peer_ ||
@@ -2877,6 +2899,9 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
       props->video_settings_failed_ = false;
       props->video_settings_request_tick_ = SDL_GetTicks();
     }
+    if (!remote_session_preferences_.SetVideoSettings(
+            props->device_preference_key_, action.vs))
+      LOG_WARN("Could not save video settings preference");
   });
   stream->on_change_remote_resolution([this, &view](int index) {
     const auto& props = view.session;
@@ -2926,6 +2951,9 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
     else
       UnmuteRemoteAudio(props);
     SyncAudioPlayback();
+    if (!remote_session_preferences_.SetAudioEnabled(
+            props->device_preference_key_, props->audio_capture_button_pressed_))
+      LOG_WARN("Could not save audio preference");
   });
   stream->on_toggle_microphone([this, &view] { ToggleMicrophone(view.session); });
   stream->on_select_file([this, &view] {
@@ -2945,18 +2973,26 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
                                      props->remote_id_);
     }
   });
-  stream->on_toggle_stats([&view] {
+  stream->on_toggle_stats([this, &view] {
     view.session->net_traffic_stats_button_pressed_ =
         !view.session->net_traffic_stats_button_pressed_;
+    if (!remote_session_preferences_.SetShowStats(
+            view.session->device_preference_key_,
+            view.session->net_traffic_stats_button_pressed_))
+      LOG_WARN("Could not save stats overlay preference");
   });
   stream->on_toggle_fullscreen([this, &view] {
     auto& stream = view.window;
     view.ObserveWindowState();
     const bool enter_fullscreen = !stream->get_fullscreen_enabled();
+    view.restore_fullscreen = false;
     stream->set_fullscreen_enabled(enter_fullscreen);
     auto& window = stream->window();
     window.request_redraw();
     window.set_fullscreen(enter_fullscreen);
+    if (!remote_session_preferences_.SetFullscreen(
+            view.session->device_preference_key_, enter_fullscreen))
+      LOG_WARN("Could not save fullscreen preference");
 #if defined(__APPLE__)
     NotifyVideoFrameReady(*view.session);
 #endif
@@ -4511,7 +4547,7 @@ void GuiApplication::SyncStreamWindows() {
     }
     if (ui_->gallery_control_id.empty() && controlled_remote_id_ == it->first)
       ReleaseControl();
-    it->second.SaveSize(*config_center_);
+    it->second.SaveSize(*config_center_, remote_session_preferences_);
     it = ui_->streams.erase(it);
   }
   for (const auto& [id, session] : open) {
@@ -4557,6 +4593,9 @@ void GuiApplication::InitializeStreamWindow(StreamView& view) {
   if (stream->get_custom_titlebar()) view.normal_size.height += kWaylandTitlebarLogicalHeight;
   if (auto saved = config_center_->GetStreamWindowSize(view.session->device_preference_key_))
     view.normal_size = *saved;
+  view.restore_fullscreen =
+      remote_session_preferences_.Get(view.session->device_preference_key_)
+          .fullscreen.value_or(false);
   stream->window().set_size(slint::LogicalSize({
       static_cast<float>(view.normal_size.width), static_cast<float>(view.normal_size.height)}));
 }
@@ -4603,6 +4642,21 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
     NotifyVideoFrameReady(*props);
   }
   view.was_visible = visible;
+  if (view.restore_fullscreen && view.position_attempts == 0 && visible
+#if defined(__APPLE__)
+      && view.chrome_attempts == 0
+#endif
+  ) {
+    view.restore_fullscreen = false;
+    if (!view.Fullscreen()) {
+      stream->set_fullscreen_enabled(true);
+      stream->window().request_redraw();
+      stream->window().set_fullscreen(true);
+#if defined(__APPLE__)
+      NotifyVideoFrameReady(*props);
+#endif
+    }
+  }
   const MiniRtcConnectionStatus status = props->connection_status_.load();
   if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected && ui_) {
     const std::string norm = CompactPeerId(props->remote_id_);
@@ -4610,6 +4664,8 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
       if (ui_->pending_account_watch_ids.erase(norm) > 0) {
         props->control_mouse_ = false;
         props->enable_mouse_control_ = false;
+        std::lock_guard lock(props->privacy_status_mutex_);
+        props->privacy_auto_apply_pending_ = false;
       }
       if (ui_->pending_account_file_browser_ids.count(norm) &&
           transfers_.BrowserConnected(props->remote_id_)) {
@@ -4720,15 +4776,37 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
               ? localization::receiving_screen[localization_language_index_]
               : std::string{}));
   stream->set_mouse_control_enabled(props->control_mouse_);
+  std::string auto_privacy_message;
   {
     std::lock_guard lock(props->privacy_status_mutex_);
     const auto& status = props->privacy_status_;
     const uint64_t now = SDL_GetTicks();
-    const auto controls = GetPrivacyControlState(
+    auto controls = GetPrivacyControlState(
         status, props->privacy_status_received_, props->privacy_command_pending_,
         now - props->privacy_status_tick_, now - props->privacy_command_tick_);
     const bool connected =
         props->connection_status_.load() == MiniRtcConnectionStatus::MiniRtcConnectionConnected;
+    if (connected && props->privacy_status_received_ &&
+        props->privacy_auto_apply_pending_) {
+      if (!props->privacy_desktop_available_ || controls.unsupported ||
+          controls.active || !props->control_mouse_) {
+        props->privacy_auto_apply_pending_ = false;
+      } else if (controls.can_toggle && props->peer_) {
+        props->privacy_auto_apply_pending_ = false;
+        RemoteAction action{};
+        action.type = ControlType::privacy_command;
+        action.pc.flag = PrivacyCommandFlag::enable;
+        action.pc.block_local_input = true;
+        props->privacy_command_pending_ = true;
+        props->privacy_command_tick_ = now;
+        props->privacy_request_revision_ = status.revision;
+        auto_privacy_message = action.to_json();
+        controls = GetPrivacyControlState(
+            status, props->privacy_status_received_,
+            props->privacy_command_pending_, now - props->privacy_status_tick_,
+            now - props->privacy_command_tick_);
+      }
+    }
     stream->set_privacy_unlock_visible(connected && props->privacy_unlock_notice_);
     stream->set_privacy_can_lock(connected && props->privacy_desktop_available_ &&
         props->privacy_status_received_ && status.supported &&
@@ -4754,6 +4832,16 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
       text += status.reason;
     }
     stream->set_privacy_status_text(UiText(text));
+  }
+  if (!auto_privacy_message.empty() && props->peer_) {
+    if (MiniRtcSendReliableDataFrame(
+            props->peer_, auto_privacy_message.data(),
+            auto_privacy_message.size(),
+            props->control_data_label_.c_str()) != 0) {
+      std::lock_guard lock(props->privacy_status_mutex_);
+      props->privacy_command_pending_ = false;
+      LOG_WARN("Auto-enable remembered privacy screen send failed");
+    }
   }
   int remote_cursor_shape =
       static_cast<int>(RemoteCursorShape::default_cursor);
@@ -4822,6 +4910,7 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   stream->set_stats_visible(props->net_traffic_stats_button_pressed_);
 
   std::vector<slint::SharedString> displays;
+  std::optional<int> restore_display_id;
   {
     std::lock_guard lock(props->remote_version_mutex_);
     displays.reserve(props->display_info_list_.size());
@@ -4830,7 +4919,32 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
           index, props->display_info_list_[index].name,
           localization_language_index_)));
     }
+    if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected &&
+        props->remote_host_info_received_ && props->display_restore_pending_ &&
+        !props->display_info_list_.empty()) {
+      props->display_restore_pending_ = false;
+      if (props->preferred_display_ > 0 &&
+          props->preferred_display_ < static_cast<int>(props->display_info_list_.size()) &&
+          props->selected_display_ != props->preferred_display_) {
+        props->selected_display_ = props->preferred_display_;
+        restore_display_id = props->preferred_display_;
+      }
+    }
     if (props->selected_display_ >= int(displays.size())) props->selected_display_ = 0;
+  }
+  if (restore_display_id && props->peer_) {
+    view.window->global<ui::RemoteCursor>().invoke_reset();
+    if (controlled_remote_id_ == props->remote_id_) ui_->pointer_motion = {};
+    {
+      std::lock_guard lock(props->remote_cursor_state_mutex_);
+      props->cursor_presentation_ = {};
+    }
+    RemoteAction action{};
+    action.type = ControlType::display_id;
+    action.d = *restore_display_id;
+    const std::string message = action.to_json();
+    MiniRtcSendReliableDataFrame(props->peer_, message.c_str(), message.size(),
+                          props->control_data_label_.c_str());
   }
   ui::UpdateModelRows(*view.display_model, std::move(displays));
   stream->set_selected_display(props->selected_display_);
@@ -8462,7 +8576,8 @@ void GuiApplication::Cleanup() {
   CloseAllRemoteSessions();
   WaitForSessionCleanup();
   devices_.DestroyAudioOutput();
-  for (auto& [_, view] : ui_->streams) view.SaveSize(*config_center_);
+  for (auto& [_, view] : ui_->streams)
+    view.SaveSize(*config_center_, remote_session_preferences_);
   ui_->streams.clear();
 #if defined(_WIN32) || defined(__APPLE__) || defined(__linux__)
   if (ui_->tray) {

@@ -444,12 +444,34 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
     switch (status) {
       case MiniRtcConnectionStatus::MiniRtcConnectionConnected: {
         runtime->ResetRemoteServiceStatus(*props);
+        const auto saved_prefs =
+            runtime->remote_session_preferences_.Get(props->device_preference_key_);
         {
           std::lock_guard lock(props->privacy_status_mutex_);
           props->privacy_status_ = {};
           props->privacy_status_received_ = false;
           props->privacy_unlock_notice_ = false;
           props->privacy_command_pending_ = false;
+          props->privacy_auto_apply_pending_ =
+              !props->wall_managed_.load() && saved_prefs.privacy_enabled.value_or(false);
+        }
+        {
+          std::lock_guard lock(props->remote_version_mutex_);
+          if (saved_prefs.selected_display && *saved_prefs.selected_display > 0) {
+            props->preferred_display_ = *saved_prefs.selected_display;
+            props->display_restore_pending_ = true;
+          } else {
+            props->preferred_display_ = 0;
+            props->display_restore_pending_ = false;
+          }
+        }
+        if (saved_prefs.video_settings && ValidVideoSettings(*saved_prefs.video_settings)) {
+          std::lock_guard lock(props->video_settings_mutex_);
+          if (!props->video_settings_supported_) {
+            props->video_settings_.quality = saved_prefs.video_settings->quality;
+            props->video_settings_.frame_rate = saved_prefs.video_settings->frame_rate;
+            props->video_settings_.preference = saved_prefs.video_settings->preference;
+          }
         }
         {
           std::lock_guard lock(props->remote_cursor_state_mutex_);
@@ -509,6 +531,8 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
           props->remote_platform_ = HostPlatform::Unknown;
           props->modifier_swap_ = {};
           props->remote_update_dismissed_ = false;
+          props->display_restore_pending_ = false;
+          props->selected_display_ = 0;
         }
         props->net_traffic_stats_.Reset();
         props->received_video_stats_.Reset();
@@ -540,6 +564,7 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
           props->privacy_status_received_ = false;
           props->privacy_unlock_notice_ = false;
           props->privacy_command_pending_ = false;
+          props->privacy_auto_apply_pending_ = false;
         }
         {
           std::lock_guard lock(props->video_settings_mutex_);
