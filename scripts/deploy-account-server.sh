@@ -72,26 +72,34 @@ fi
 docker compose up -d --build
 
 SITE_CONF="/opt/crossdesk-web/site.conf"
-if ! grep -q 'location \^~ /account/' "${SITE_CONF}"; then
+if ! grep -q 'proxy_read_timeout 3600s;' "${SITE_CONF}"; then
   cp "${SITE_CONF}" "${SITE_CONF}.bak.$(date +%s)"
   python3 - "${SITE_CONF}" <<'PYEOF'
-import sys
+import re, sys
 path = sys.argv[1]
 text = open(path, 'r', encoding='utf-8').read()
 block = """    location ^~ /account/ {
         proxy_pass http://crossdesk_account:8090/;
         proxy_http_version 1.1;
+        proxy_set_header Connection "";
         proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Forwarded-Prefix /account;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 3600s;
     }
 
 """
-anchor = "    location / {"
-assert anchor in text, "Expected location / block in site.conf"
-text = text.replace(anchor, block + anchor, 1)
+pattern = re.compile(r'    location \^~ /account/ \{.*?\}\n\n?', re.S)
+if pattern.search(text):
+    text = pattern.sub(block, text, count=1)
+else:
+    anchor = "    location / {"
+    assert anchor in text, "Expected location / block in site.conf"
+    text = text.replace(anchor, block + anchor, 1)
 open(path, 'w', encoding='utf-8').write(text)
 PYEOF
   docker exec crossdesk_web nginx -t
@@ -137,20 +145,28 @@ server {
     rewrite ^/account/(.*)$ /$1 break;
     proxy_pass $crossdesk_account_upstream;
     proxy_http_version 1.1;
+    proxy_set_header Connection "";
     proxy_set_header Host $http_host;
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Forwarded-Prefix /account;
+    proxy_buffering off;
+    proxy_cache off;
+    proxy_read_timeout 3600s;
   }
 
   location / {
     proxy_pass $crossdesk_account_upstream;
     proxy_http_version 1.1;
+    proxy_set_header Connection "";
     proxy_set_header Host $http_host;
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_buffering off;
+    proxy_cache off;
+    proxy_read_timeout 3600s;
   }
 }
 NGINXEOF

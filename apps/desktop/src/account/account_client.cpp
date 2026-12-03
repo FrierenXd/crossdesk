@@ -3,8 +3,11 @@
 #include <httplib.h>
 #include <nlohmann/json.hpp>
 
+#include <atomic>
 #include <cstdlib>
 #include <filesystem>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -104,29 +107,58 @@ struct RawHttpResponse {
   std::string transport_error;
 };
 
+void ConfigureHttpClient(httplib::Client* cli, int connect_sec, int read_sec,
+                         int write_sec) {
+  cli->set_connection_timeout(connect_sec);
+  cli->set_read_timeout(read_sec);
+  cli->set_write_timeout(write_sec);
+  cli->set_keep_alive(true);
+  cli->set_follow_location(false);
+#ifdef CPPHTTPLIB_OPENSSL_SUPPORT
+  cli->enable_server_certificate_verification(true);
+#ifdef __linux__
+  ConfigureLinuxCaCerts(cli);
+#endif
+#endif
+}
+
+struct KeepAlivePool {
+  std::mutex mutex;
+  std::string origin;
+  int timeout_sec = 0;
+  std::unique_ptr<httplib::Client> client;
+
+  httplib::Client& Acquire(const std::string& target_origin, int read_sec,
+                           bool force_reset) {
+    if (force_reset || !client || origin != target_origin ||
+        timeout_sec != read_sec) {
+      client = std::make_unique<httplib::Client>(target_origin);
+      const int connect_sec = read_sec < 4 ? read_sec : 4;
+      ConfigureHttpClient(client.get(), connect_sec, read_sec, read_sec);
+      origin = target_origin;
+      timeout_sec = read_sec;
+    }
+    return *client;
+  }
+};
+
+KeepAlivePool& SharedPool() {
+  static KeepAlivePool pool;
+  return pool;
+}
+
 RawHttpResponse SendJsonRequest(const std::string& api_base,
                                 const std::string& method,
                                 const std::string& endpoint,
                                 const std::string& bearer_token,
-                                const nlohmann::json* payload) {
+                                const nlohmann::json* payload,
+                                int timeout_sec = 10) {
   RawHttpResponse resp;
   const auto parsed = ParseApiBaseUrl(api_base);
   if (!parsed.valid) {
     resp.transport_error = "Invalid account server URL";
     return resp;
   }
-
-  httplib::Client cli(parsed.origin);
-  cli.set_connection_timeout(6);
-  cli.set_read_timeout(12);
-  cli.set_write_timeout(12);
-  cli.set_follow_location(false);
-#ifdef CPPHTTPLIB_OPENSSL_SUPPORT
-  cli.enable_server_certificate_verification(true);
-#ifdef __linux__
-  ConfigureLinuxCaCerts(&cli);
-#endif
-#endif
 
   httplib::Headers headers = {
       {"Accept", "application/json"},
@@ -138,30 +170,43 @@ RawHttpResponse SendJsonRequest(const std::string& api_base,
 
   const std::string full_path = parsed.base_path + endpoint;
   const std::string body = payload ? payload->dump() : "";
-  std::optional<httplib::Result> maybe_res;
-  if (method == "GET") {
-    maybe_res = cli.Get(full_path, headers);
-  } else if (method == "POST") {
-    maybe_res = cli.Post(full_path, headers, body, "application/json");
-  } else if (method == "PATCH") {
-    maybe_res = cli.Patch(full_path, headers, body, "application/json");
-  } else if (method == "DELETE") {
-    maybe_res = cli.Delete(full_path, headers);
-  } else {
-    resp.transport_error = "Unsupported HTTP method";
-    return resp;
-  }
 
-  auto& res = *maybe_res;
-  if (!res) {
+  auto& pool = SharedPool();
+  std::lock_guard lock(pool.mutex);
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    auto& cli = pool.Acquire(parsed.origin, timeout_sec, attempt > 0);
+    std::optional<httplib::Result> maybe_res;
+    if (method == "GET") {
+      maybe_res = cli.Get(full_path, headers);
+    } else if (method == "POST") {
+      maybe_res = cli.Post(full_path, headers, body, "application/json");
+    } else if (method == "PATCH") {
+      maybe_res = cli.Patch(full_path, headers, body, "application/json");
+    } else if (method == "DELETE") {
+      maybe_res = cli.Delete(full_path, headers);
+    } else {
+      resp.transport_error = "Unsupported HTTP method";
+      return resp;
+    }
+
+    auto& res = *maybe_res;
+    if (res) {
+      resp.transport_ok = true;
+      resp.status = res->status;
+      resp.body = res->body;
+      return resp;
+    }
     resp.transport_error = httplib::to_string(res.error());
+    if (attempt == 0 && (res.error() == httplib::Error::Read ||
+                         res.error() == httplib::Error::Write ||
+                         res.error() == httplib::Error::Connection ||
+                         res.error() == httplib::Error::SSLConnection)) {
+      continue;
+    }
     LOG_WARN("Account API {} {} transport error: {}", method, full_path,
              resp.transport_error);
     return resp;
   }
-  resp.transport_ok = true;
-  resp.status = res->status;
-  resp.body = res->body;
   return resp;
 }
 
@@ -483,6 +528,124 @@ ApiResult<DeviceRecord> AccountClient::Heartbeat(
   return ParseDeviceResponse(SendJsonRequest(
       api_base, "POST", "/devices/" + device_id + "/heartbeat", access_token,
       &body));
+}
+
+VoidResult AccountClient::MarkDeviceOffline(const std::string& api_base,
+                                            const std::string& access_token,
+                                            const std::string& device_id) {
+  nlohmann::json body = nlohmann::json::object();
+  const auto raw =
+      SendJsonRequest(api_base, "POST", "/devices/" + device_id + "/offline",
+                      access_token, &body, 2);
+  VoidResult out;
+  out.status_code = raw.status;
+  if (!raw.transport_ok || raw.status < 200 || raw.status >= 300) {
+    ExtractError(raw, out.status_code, out.error_code, out.error_message);
+    return out;
+  }
+  out.ok = true;
+  return out;
+}
+
+SseStreamResult AccountClient::StreamDeviceEvents(
+    const std::string& api_base, const std::string& access_token,
+    const SseConnectedCallback& on_connected,
+    const SseDevicesCallback& on_devices,
+    const SseCancelRegistrar& register_cancel) {
+  SseStreamResult out;
+  const auto parsed = ParseApiBaseUrl(api_base);
+  if (!parsed.valid || access_token.empty()) {
+    out.error_message = "Invalid account server URL or token";
+    return out;
+  }
+
+  httplib::Client cli(parsed.origin);
+  ConfigureHttpClient(&cli, 5, 35, 5);
+
+  std::atomic<bool> cancelled{false};
+  struct CancelCleanup {
+    const SseCancelRegistrar& registrar;
+    ~CancelCleanup() {
+      if (registrar) registrar({});
+    }
+  } cleanup{register_cancel};
+  if (register_cancel) {
+    register_cancel([&cli, &cancelled]() {
+      cancelled.store(true, std::memory_order_release);
+      cli.stop();
+    });
+  }
+  if (cancelled.load(std::memory_order_acquire)) {
+    return out;
+  }
+
+  httplib::Headers headers = {
+      {"Accept", "text/event-stream"},
+      {"Cache-Control", "no-cache"},
+      {"User-Agent", "CrossDesk-Desktop-Account/1.0"},
+      {"Authorization", "Bearer " + access_token},
+  };
+
+  const std::string full_path = parsed.base_path + "/events";
+  std::string line_buffer;
+
+  auto res = cli.Get(
+      full_path, headers,
+      [&](const httplib::Response& response) {
+        out.status_code = response.status;
+        if (cancelled.load(std::memory_order_acquire)) {
+          return false;
+        }
+        if (response.status == 200) {
+          out.connected = true;
+          if (on_connected) on_connected();
+          return true;
+        }
+        return false;
+      },
+      [&](const char* data, std::size_t length) {
+        if (cancelled.load(std::memory_order_acquire)) {
+          return false;
+        }
+        if (length == 0) return true;
+        line_buffer.append(data, length);
+        std::size_t nl = std::string::npos;
+        while ((nl = line_buffer.find('\n')) != std::string::npos) {
+          std::string line = line_buffer.substr(0, nl);
+          line_buffer.erase(0, nl + 1);
+          if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+          }
+          if (line.rfind("data:", 0) != 0) {
+            continue;
+          }
+          std::size_t pos = 5;
+          while (pos < line.size() && line[pos] == ' ') ++pos;
+          const std::string payload = line.substr(pos);
+          if (payload.empty()) continue;
+          try {
+            const auto j = nlohmann::json::parse(payload);
+            if (j.is_object() && j.contains("devices") &&
+                j["devices"].is_array()) {
+              std::vector<DeviceRecord> rows;
+              rows.reserve(j["devices"].size());
+              for (const auto& item : j["devices"]) {
+                rows.push_back(ParseDevice(item));
+              }
+              if (on_devices) on_devices(std::move(rows));
+            }
+          } catch (const std::exception& e) {
+            LOG_WARN("SSE devices payload parse failed: {}", e.what());
+          }
+        }
+        return !cancelled.load(std::memory_order_acquire);
+      });
+
+  if (!res && out.status_code == 0 &&
+      !cancelled.load(std::memory_order_acquire)) {
+    out.error_message = httplib::to_string(res.error());
+  }
+  return out;
 }
 
 }  // namespace crossdesk::account

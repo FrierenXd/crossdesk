@@ -32,6 +32,7 @@ type Server struct {
 	mux      *http.ServeMux
 	limiter  *rateLimiter
 	releases *releaseCache
+	hub      *eventHub
 }
 
 func NewServer(cfg *config.Config, st *store.Store, cm *crypto.Manager) *Server {
@@ -42,9 +43,17 @@ func NewServer(cfg *config.Config, st *store.Store, cm *crypto.Manager) *Server 
 		mux:      http.NewServeMux(),
 		limiter:  newRateLimiter(30, time.Minute),
 		releases: newReleaseCache(),
+		hub:      newEventHub(),
 	}
 	s.registerRoutes()
+	s.startExpiryWatcher()
 	return s
+}
+
+func (s *Server) Close() {
+	if s.hub != nil {
+		s.hub.Close()
+	}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -64,6 +73,7 @@ func (s *Server) registerRoutes() {
 
 	s.mux.HandleFunc("GET /api/v1/health", s.handleHealth)
 	s.mux.HandleFunc("GET /api/v1/releases/latest", s.handleLatestRelease)
+	s.mux.HandleFunc("GET /api/v1/events", s.handleEvents)
 
 	// Auth endpoints (public registration is closed; register requires invite_code)
 	s.mux.HandleFunc("POST /api/v1/auth/login", s.rateLimit(s.handleLogin))
@@ -81,6 +91,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("DELETE /api/v1/devices/{device_id}", s.requireAuth(s.handleDeleteDevice))
 	s.mux.HandleFunc("POST /api/v1/devices/{device_id}/connect-credential", s.requireAuth(s.handleConnectCredential))
 	s.mux.HandleFunc("POST /api/v1/devices/{device_id}/heartbeat", s.requireAuth(s.handleHeartbeat))
+	s.mux.HandleFunc("POST /api/v1/devices/{device_id}/offline", s.requireAuth(s.handleDeviceOffline))
 
 	// Admin endpoints
 	s.mux.HandleFunc("GET /api/v1/admin/users", s.requireAdmin(s.handleAdminListUsers))
@@ -360,6 +371,7 @@ func (s *Server) handleBindDevice(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "bind_failed", "failed to bind device")
 		return
 	}
+	s.notifyDeviceOwners(r.Context(), deviceID, user.ID, "bind")
 	writeJSON(w, http.StatusOK, map[string]any{"device": dev})
 }
 
@@ -406,6 +418,7 @@ func (s *Server) handleAddDevice(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "save_failed", "failed to save device")
 		return
 	}
+	s.notifyUserDevices(r.Context(), user.ID, "add")
 	writeJSON(w, http.StatusCreated, map[string]any{"device": dev})
 }
 
@@ -441,6 +454,7 @@ func (s *Server) handleUpdateDevice(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "update_failed", "failed to update device")
 		return
 	}
+	s.notifyUserDevices(r.Context(), user.ID, "update")
 	writeJSON(w, http.StatusOK, map[string]any{"device": dev})
 }
 
@@ -454,6 +468,7 @@ func (s *Server) handleDeleteDevice(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "delete_failed", "failed to delete device")
 		return
 	}
+	s.notifyUserDevices(r.Context(), user.ID, "delete")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -506,6 +521,7 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		}
 		encPtr = &enc
 	}
+	prev, _ := s.store.GetUserDevice(r.Context(), user.ID, deviceID)
 	dev, err := s.store.HeartbeatDevice(r.Context(), user.ID, deviceID, strings.TrimSpace(req.Hostname), strings.TrimSpace(req.OS), encPtr, req.InControl, req.ControlledBy)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "not_found", "device not bound")
@@ -515,7 +531,30 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "heartbeat_failed", "failed to update heartbeat")
 		return
 	}
+	changed := prev == nil ||
+		!prev.OnlineRecent ||
+		prev.InControl != dev.InControl ||
+		prev.ControlledBy != dev.ControlledBy ||
+		prev.Hostname != dev.Hostname ||
+		prev.OS != dev.OS
+	if changed {
+		s.notifyDeviceOwners(r.Context(), deviceID, user.ID, "heartbeat")
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"device": dev})
+}
+
+func (s *Server) handleDeviceOffline(w http.ResponseWriter, r *http.Request) {
+	user := currentUser(r)
+	deviceID := crypto.NormalizeDeviceID(r.PathValue("device_id"))
+	if err := s.store.MarkDeviceOffline(r.Context(), user.ID, deviceID); errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "device not bound")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "offline_failed", "failed to mark device offline")
+		return
+	}
+	s.notifyDeviceOwners(r.Context(), deviceID, user.ID, "offline")
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // --- Admin handlers ---

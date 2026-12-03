@@ -18,7 +18,7 @@ namespace crossdesk {
 class DevicePresenceCache {
 public:
   using Clock = std::chrono::steady_clock;
-  static constexpr auto kMaxAge = std::chrono::seconds(60);
+  static constexpr auto kMaxAge = std::chrono::seconds(20);
 
   void SetSignalConnected(bool connected) {
     std::lock_guard<std::mutex> lock(mutex_);

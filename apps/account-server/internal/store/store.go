@@ -713,6 +713,43 @@ func (s *Store) HeartbeatDevice(ctx context.Context, userID int64, deviceID, hos
 	return s.GetUserDevice(ctx, userID, deviceID)
 }
 
+func (s *Store) MarkDeviceOffline(ctx context.Context, userID int64, deviceID string) error {
+	var exists int
+	err := s.db.QueryRowContext(ctx,
+		`SELECT 1 FROM devices WHERE owner_user_id = ? AND device_id = ? AND relation = 'owned'`,
+		userID, deviceID).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	now := time.Now().Unix()
+	_, err = s.db.ExecContext(ctx,
+		`UPDATE devices SET last_seen_at = 0, in_control = 0, controlled_by = '', control_updated_at = 0, updated_at = ?
+		 WHERE device_id = ?`,
+		now, deviceID)
+	return err
+}
+
+func (s *Store) ListOwnerUserIDsByDevice(ctx context.Context, deviceID string) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT DISTINCT owner_user_id FROM devices WHERE device_id = ?`, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 func (s *Store) DeleteUserDevice(ctx context.Context, userID int64, deviceID string) error {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM devices WHERE owner_user_id = ? AND device_id = ?`, userID, deviceID)
 	if err != nil {
@@ -726,8 +763,8 @@ func (s *Store) DeleteUserDevice(ctx context.Context, userID int64, deviceID str
 }
 
 func normalizeDeviceTelemetry(d *Device, now int64) {
-	d.OnlineRecent = d.LastSeenAt > 0 && now-d.LastSeenAt <= 120
-	if d.InControl && (d.ControlUpdatedAt == 0 || now-d.ControlUpdatedAt > 120) {
+	d.OnlineRecent = d.LastSeenAt > 0 && now-d.LastSeenAt <= 50
+	if d.InControl && (d.ControlUpdatedAt == 0 || now-d.ControlUpdatedAt > 50) {
 		d.InControl = false
 		d.ControlledBy = ""
 	}

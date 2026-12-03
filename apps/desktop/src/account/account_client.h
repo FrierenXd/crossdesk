@@ -1,6 +1,7 @@
 #ifndef CROSSDESK_ACCOUNT_CLIENT_H_
 #define CROSSDESK_ACCOUNT_CLIENT_H_
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -8,8 +9,18 @@
 
 namespace crossdesk::account {
 
+struct SseStreamResult {
+  int status_code = 0;
+  bool connected = false;
+  std::string error_message;
+};
+
 class AccountClient {
  public:
+  using SseCancelRegistrar = std::function<void(std::function<void()>)>;
+  using SseDevicesCallback = std::function<void(std::vector<DeviceRecord>)>;
+  using SseConnectedCallback = std::function<void()>;
+
   static ApiResult<AuthTokenPair> Login(const std::string& api_base,
                                         const std::string& username,
                                         const std::string& password,
@@ -69,6 +80,16 @@ class AccountClient {
                                            const std::string& access_password,
                                            bool in_control = false,
                                            const std::string& controlled_by = "");
+
+  static VoidResult MarkDeviceOffline(const std::string& api_base,
+                                      const std::string& access_token,
+                                      const std::string& device_id);
+
+  static SseStreamResult StreamDeviceEvents(
+      const std::string& api_base, const std::string& access_token,
+      const SseConnectedCallback& on_connected,
+      const SseDevicesCallback& on_devices,
+      const SseCancelRegistrar& register_cancel);
 };
 
 }  // namespace crossdesk::account

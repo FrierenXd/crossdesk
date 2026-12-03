@@ -1325,6 +1325,7 @@
     let primaryAsset = null;
     let currentUser = null;
     let editingDeviceId = null;
+    let eventSource = null;
 
     const ERROR_MAP = {
       invalid_credentials: '用户名或密码错误，请检查后重试',
@@ -1799,7 +1800,10 @@
       document.getElementById('account-guest-card').classList.toggle('hidden', authed);
       document.getElementById('account-console-card').classList.toggle('hidden', !authed);
 
-      if (!user) return;
+      if (!user) {
+        stopEventStream();
+        return;
+      }
       const display = user.display_name || user.username || '用户';
       const initial = display.slice(0, 1).toUpperCase();
       const isAdmin = user.role === 'admin';
@@ -1814,54 +1818,84 @@
       document.getElementById('console-role').textContent = isAdmin ? '管理员' : '团队成员';
       document.getElementById('console-admin-btn').classList.toggle('hidden', !isAdmin);
       document.getElementById('client-api-url').textContent = window.location.origin + '/account/api/v1';
+      startEventStream();
+    }
+
+    function stopEventStream() {
+      if (eventSource) {
+        eventSource.close();
+        eventSource = null;
+      }
+    }
+
+    function startEventStream() {
+      stopEventStream();
+      const token = getAccessToken();
+      if (!token || typeof EventSource === 'undefined') return;
+      try {
+        const es = new EventSource(API_BASE + '/events?token=' + encodeURIComponent(token));
+        es.addEventListener('devices', ev => {
+          try {
+            const payload = JSON.parse(ev.data);
+            if (Array.isArray(payload.devices)) {
+              renderUserDevices(payload.devices);
+            }
+          } catch {}
+        });
+        eventSource = es;
+      } catch {}
     }
 
     function scrollToAccount() {
       document.getElementById('account-section').scrollIntoView({ behavior: 'smooth' });
     }
 
+    function renderUserDevices(list) {
+      document.getElementById('device-count').textContent = list.length;
+      const grid = document.getElementById('device-grid');
+      const empty = document.getElementById('device-empty');
+      if (list.length === 0) {
+        grid.innerHTML = '';
+        empty.classList.remove('hidden');
+        return;
+      }
+      empty.classList.add('hidden');
+      grid.innerHTML = list.map(d => {
+        const title = d.alias || d.hostname || ('设备 ' + formatPeerId(d.device_id));
+        const isOnline = !!(d.online || d.online_recent);
+        const statusBadge = d.in_control
+          ? `<span class="badge badge-amber">被控中${d.controlled_by ? ' · ' + escapeHtml(d.controlled_by) : ''}</span>`
+          : (isOnline ? `<span class="badge badge-green">● 在线</span>` : `<span class="badge badge-gray">离线</span>`);
+        const rel = d.relation === 'owned' ? '已绑定主机' : '常用主机';
+        return `
+          <div class="dev-card">
+            <div class="dev-head">
+              <div>
+                <div class="dev-name">${escapeHtml(title)}</div>
+                <div class="dev-id">${escapeHtml(formatPeerId(d.device_id))}</div>
+              </div>
+              ${statusBadge}
+            </div>
+            <div class="dev-meta">
+              <span>${escapeHtml(rel)}</span>
+              ${d.group_name ? `<span>分组：${escapeHtml(d.group_name)}</span>` : ''}
+              ${d.os ? `<span>${escapeHtml(d.os)}</span>` : ''}
+              ${d.has_password ? `<span style="color:var(--green);">✓ 已存免密凭证</span>` : ''}
+            </div>
+            <div class="dev-foot">
+              <button class="btn btn-ghost btn-sm" style="flex:1;" onclick="copyText('${escapeHtml(d.device_id)}', '已复制设备 ID')">复制 ID</button>
+              <button class="btn btn-ghost btn-sm" onclick='openDeviceModal(${JSON.stringify({ id: d.device_id, alias: d.alias || "", group: d.group_name || "" })})'>编辑</button>
+              <button class="btn btn-danger-soft btn-sm" onclick="deleteDevice('${escapeHtml(d.device_id)}')">移除</button>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
     async function loadUserDevices() {
       if (!currentUser) return;
       try {
         const data = await apiFetch('/devices');
-        const list = data.devices || [];
-        document.getElementById('device-count').textContent = list.length;
-        const grid = document.getElementById('device-grid');
-        const empty = document.getElementById('device-empty');
-        if (list.length === 0) {
-          grid.innerHTML = '';
-          empty.classList.remove('hidden');
-          return;
-        }
-        empty.classList.add('hidden');
-        grid.innerHTML = list.map(d => {
-          const title = d.alias || d.hostname || ('设备 ' + formatPeerId(d.device_id));
-          const statusBadge = d.in_control
-            ? `<span class="badge badge-amber">被控中</span>`
-            : (d.online ? `<span class="badge badge-green">● 在线</span>` : `<span class="badge badge-gray">离线</span>`);
-          const rel = d.relation === 'owned' ? '已绑定主机' : '常用主机';
-          return `
-            <div class="dev-card">
-              <div class="dev-head">
-                <div>
-                  <div class="dev-name">${escapeHtml(title)}</div>
-                  <div class="dev-id">${escapeHtml(formatPeerId(d.device_id))}</div>
-                </div>
-                ${statusBadge}
-              </div>
-              <div class="dev-meta">
-                <span>${escapeHtml(rel)}</span>
-                ${d.group_name ? `<span>分组：${escapeHtml(d.group_name)}</span>` : ''}
-                ${d.os ? `<span>${escapeHtml(d.os)}</span>` : ''}
-                ${d.has_password ? `<span style="color:var(--green);">✓ 已存免密凭证</span>` : ''}
-              </div>
-              <div class="dev-foot">
-                <button class="btn btn-ghost btn-sm" style="flex:1;" onclick="copyText('${escapeHtml(d.device_id)}', '已复制设备 ID')">复制 ID</button>
-                <button class="btn btn-ghost btn-sm" onclick='openDeviceModal(${JSON.stringify({ id: d.device_id, alias: d.alias || "", group: d.group_name || "" })})'>编辑</button>
-                <button class="btn btn-danger-soft btn-sm" onclick="deleteDevice('${escapeHtml(d.device_id)}')">移除</button>
-              </div>
-            </div>`;
-        }).join('');
+        renderUserDevices(data.devices || []);
       } catch (err) {
         showToast('加载设备失败：' + err.message);
       }

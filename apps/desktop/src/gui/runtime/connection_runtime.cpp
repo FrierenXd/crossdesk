@@ -24,8 +24,8 @@ namespace crossdesk {
 
 namespace {
 constexpr auto kPresenceProbeTimeout = std::chrono::seconds(5);
-constexpr auto kPresenceRefreshInterval = std::chrono::seconds(30);
-constexpr auto kPresenceRetryInterval = std::chrono::seconds(1);
+constexpr auto kPresenceRefreshInterval = std::chrono::seconds(5);
+constexpr auto kPresenceRetryInterval = std::chrono::milliseconds(500);
 }  // namespace
 
 bool GuiRuntime::HasActiveSession() {

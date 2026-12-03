@@ -1,9 +1,11 @@
 package api_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -330,5 +332,132 @@ func TestPortalAndLatestRelease(t *testing.T) {
 	}
 	if rel.Downloads["windows-x64"].Filename != "crossdesk-win-x64.exe" {
 		t.Fatalf("unexpected windows download: %+v", rel.Downloads["windows-x64"])
+	}
+}
+
+func TestRealtimeSSEPushOnHeartbeatAndOffline(t *testing.T) {
+	srv, _ := newTestEnv(t)
+	defer srv.Close()
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	doReq := func(method, path, token string, body any) *http.Response {
+		var r io.Reader
+		if body != nil {
+			raw, _ := json.Marshal(body)
+			r = bytes.NewReader(raw)
+		}
+		req, err := http.NewRequest(method, ts.URL+path, r)
+		if err != nil {
+			t.Fatalf("new req: %v", err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		resp, err := ts.Client().Do(req)
+		if err != nil {
+			t.Fatalf("do req: %v", err)
+		}
+		return resp
+	}
+
+	resp := doReq("POST", "/api/v1/auth/login", "", map[string]any{
+		"username": "admin",
+		"password": "admin123456",
+	})
+	var login struct {
+		AccessToken string `json:"access_token"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&login)
+	resp.Body.Close()
+	if login.AccessToken == "" {
+		t.Fatalf("expected admin login token")
+	}
+
+	resp = doReq("POST", "/api/v1/devices/bind", login.AccessToken, map[string]any{
+		"device_id": "555666777",
+		"hostname":  "Office-PC",
+		"os":        "windows",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("bind failed: %d", resp.StatusCode)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	sseReq, _ := http.NewRequestWithContext(ctx, "GET", ts.URL+"/api/v1/events", nil)
+	sseReq.Header.Set("Authorization", "Bearer "+login.AccessToken)
+	sseResp, err := ts.Client().Do(sseReq)
+	if err != nil {
+		t.Fatalf("connect sse: %v", err)
+	}
+	defer sseResp.Body.Close()
+	if sseResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 SSE, got %d", sseResp.StatusCode)
+	}
+
+	reader := bufio.NewReader(sseResp.Body)
+	readEvent := func() struct {
+		Reason  string `json:"reason"`
+		Devices []struct {
+			DeviceID     string `json:"device_id"`
+			OnlineRecent bool   `json:"online_recent"`
+			InControl    bool   `json:"in_control"`
+			ControlledBy string `json:"controlled_by"`
+		} `json:"devices"`
+	} {
+		for {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				t.Fatalf("read sse line: %v", err)
+			}
+			if strings.HasPrefix(line, "data: ") {
+				var evt struct {
+					Reason  string `json:"reason"`
+					Devices []struct {
+						DeviceID     string `json:"device_id"`
+						OnlineRecent bool   `json:"online_recent"`
+						InControl    bool   `json:"in_control"`
+						ControlledBy string `json:"controlled_by"`
+					} `json:"devices"`
+				}
+				if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &evt); err != nil {
+					t.Fatalf("unmarshal sse: %v", err)
+				}
+				return evt
+			}
+		}
+	}
+
+	initial := readEvent()
+	if initial.Reason != "initial" || len(initial.Devices) != 1 || !initial.Devices[0].OnlineRecent {
+		t.Fatalf("unexpected initial SSE event: %+v", initial)
+	}
+
+	// Heartbeat flips in_control=true -> immediate SSE push
+	resp = doReq("POST", "/api/v1/devices/555666777/heartbeat", login.AccessToken, map[string]any{
+		"in_control":    true,
+		"controlled_by": "Laptop-Mac",
+	})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("heartbeat failed: %d", resp.StatusCode)
+	}
+	hbEvt := readEvent()
+	if hbEvt.Reason != "heartbeat" || !hbEvt.Devices[0].InControl || hbEvt.Devices[0].ControlledBy != "Laptop-Mac" {
+		t.Fatalf("expected immediate heartbeat SSE push, got %+v", hbEvt)
+	}
+
+	// Graceful offline -> immediate SSE push clearing online_recent & in_control
+	resp = doReq("POST", "/api/v1/devices/555666777/offline", login.AccessToken, nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("offline failed: %d", resp.StatusCode)
+	}
+	offEvt := readEvent()
+	if offEvt.Reason != "offline" || offEvt.Devices[0].OnlineRecent || offEvt.Devices[0].InControl {
+		t.Fatalf("expected immediate offline SSE push, got %+v", offEvt)
 	}
 }

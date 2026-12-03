@@ -83,6 +83,11 @@ class AccountManager {
   void Enqueue(std::function<void()> task, bool show_busy = true);
   bool HasBusyTaskLocked() const;
   void WorkerLoop();
+  void SseLoop();
+  void NotifySseSessionChangedLocked();
+  void AbortSseStream();
+  void ApplyDevicesSnapshot(std::vector<DeviceRecord> next_devices,
+                            bool silent);
   bool TryRefreshSession(std::unique_lock<std::mutex>& lock);
   void FetchDevicesOnWorker(bool silent = false);
   bool SyncLocalBindOnWorker(bool force_bind, bool refresh_devices = true);
@@ -91,9 +96,15 @@ class AccountManager {
 
   mutable std::mutex mutex_;
   std::condition_variable cv_;
+  std::condition_variable sse_cv_;
   std::deque<WorkerTask> tasks_;
   std::thread worker_;
+  std::thread sse_thread_;
   bool running_ = false;
+  bool sse_connected_ = false;
+  uint64_t sse_session_epoch_ = 0;
+  std::mutex sse_cancel_mutex_;
+  std::function<void()> sse_cancel_fn_;
 
   std::unique_ptr<AccountStore> store_;
   SessionData session_;
@@ -115,6 +126,7 @@ class AccountManager {
   bool last_synced_in_control_ = false;
   std::string last_synced_controlled_by_;
   bool local_sync_queued_ = false;
+  bool local_sync_dirty_ = false;
   bool devices_refresh_queued_ = false;
   std::chrono::steady_clock::time_point last_heartbeat_at_{};
   std::chrono::steady_clock::time_point last_devices_refresh_at_{};

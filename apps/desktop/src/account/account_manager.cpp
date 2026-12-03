@@ -10,8 +10,11 @@ namespace crossdesk::account {
 
 namespace {
 
-constexpr auto kHeartbeatInterval = std::chrono::seconds(60);
-constexpr auto kBackgroundDevicesRefreshInterval = std::chrono::seconds(15);
+constexpr auto kHeartbeatInterval = std::chrono::seconds(20);
+constexpr auto kBackgroundDevicesRefreshIntervalWithSse =
+    std::chrono::seconds(45);
+constexpr auto kBackgroundDevicesRefreshIntervalFallback =
+    std::chrono::seconds(4);
 
 bool DeviceRecordsEqual(const std::vector<DeviceRecord>& a,
                         const std::vector<DeviceRecord>& b) {
@@ -74,6 +77,7 @@ void AccountManager::Start(const std::filesystem::path& config_dir) {
   session_ = store_->Load();
   running_ = true;
   worker_ = std::thread(&AccountManager::WorkerLoop, this);
+  sse_thread_ = std::thread(&AccountManager::SseLoop, this);
 
   if (session_.LoggedIn()) {
     busy_ = true;
@@ -99,22 +103,42 @@ void AccountManager::Start(const std::filesystem::path& config_dir) {
         },
         true});
     cv_.notify_one();
+    sse_cv_.notify_one();
   }
 }
 
 void AccountManager::Stop() {
+  std::string api_base;
+  std::string access_token;
+  std::string synced_device_id;
   {
     std::lock_guard lock(mutex_);
     if (!running_) return;
+    if (session_.LoggedIn() && session_.auto_bind_local &&
+        !last_synced_device_id_.empty()) {
+      api_base = session_.api_base_url;
+      access_token = session_.access_token;
+      synced_device_id = last_synced_device_id_;
+    }
     running_ = false;
+    ++sse_session_epoch_;
     tasks_.clear();
     busy_ = false;
     local_sync_queued_ = false;
+    local_sync_dirty_ = false;
     devices_refresh_queued_ = false;
   }
+  AbortSseStream();
   cv_.notify_all();
+  sse_cv_.notify_all();
+  if (!synced_device_id.empty() && !access_token.empty()) {
+    AccountClient::MarkDeviceOffline(api_base, access_token, synced_device_id);
+  }
   if (worker_.joinable()) {
     worker_.join();
+  }
+  if (sse_thread_.joinable()) {
+    sse_thread_.join();
   }
 }
 
@@ -138,26 +162,37 @@ void AccountManager::UpdateLocalHostInfo(const std::string& device_id,
 
     if (session_.LoggedIn()) {
       const auto now = std::chrono::steady_clock::now();
-      if (session_.auto_bind_local && normalized_id.size() >= 6 &&
-          !local_sync_queued_ && now >= local_sync_backoff_until_) {
+      if (session_.auto_bind_local && normalized_id.size() >= 6) {
+        const bool control_changed =
+            in_control != last_synced_in_control_ ||
+            (in_control && clean_controller != last_synced_controlled_by_);
         const bool changed =
             normalized_id != last_synced_device_id_ ||
             access_password != last_synced_password_ ||
-            in_control != last_synced_in_control_ ||
-            (in_control && clean_controller != last_synced_controlled_by_);
+            control_changed;
         const bool due = last_heartbeat_at_.time_since_epoch().count() == 0 ||
                          (now - last_heartbeat_at_) >= kHeartbeatInterval;
         if (changed || due) {
-          local_sync_queued_ = true;
-          last_heartbeat_at_ = now;
-          tasks_.push_back(
-              WorkerTask{[this] { SyncLocalBindOnWorker(false, true); }, false});
-          cv_.notify_one();
+          if (local_sync_queued_) {
+            if (changed) {
+              local_sync_dirty_ = true;
+            }
+          } else if (control_changed || now >= local_sync_backoff_until_) {
+            local_sync_queued_ = true;
+            local_sync_dirty_ = false;
+            last_heartbeat_at_ = now;
+            tasks_.push_back(
+                WorkerTask{[this] { SyncLocalBindOnWorker(false, true); }, false});
+            cv_.notify_one();
+          }
         }
       }
+      const auto refresh_interval =
+          sse_connected_ ? kBackgroundDevicesRefreshIntervalWithSse
+                         : kBackgroundDevicesRefreshIntervalFallback;
       if (!devices_refresh_queued_ &&
           last_devices_refresh_at_.time_since_epoch().count() != 0 &&
-          (now - last_devices_refresh_at_) >= kBackgroundDevicesRefreshInterval) {
+          (now - last_devices_refresh_at_) >= refresh_interval) {
         devices_refresh_queued_ = true;
         last_devices_refresh_at_ = now;
         tasks_.push_back(
@@ -209,7 +244,9 @@ void AccountManager::RequestLogin(const std::string& username,
                                            : session_.user.display_name);
       error_message_.clear();
       BumpRevisionLocked();
+      NotifySseSessionChangedLocked();
     }
+    AbortSseStream();
     if (should_bind) {
       if (!SyncLocalBindOnWorker(false, true)) {
         FetchDevicesOnWorker();
@@ -264,7 +301,9 @@ void AccountManager::RequestRegister(const std::string& username,
       status_message_ = "注册并登录成功";
       error_message_.clear();
       BumpRevisionLocked();
+      NotifySseSessionChangedLocked();
     }
+    AbortSseStream();
     if (should_bind) {
       if (!SyncLocalBindOnWorker(false, true)) {
         FetchDevicesOnWorker();
@@ -278,11 +317,17 @@ void AccountManager::RequestRegister(const std::string& username,
 void AccountManager::RequestLogout() {
   Enqueue([this] {
     std::string api_base;
+    std::string access_token;
     std::string refresh_token;
+    std::string synced_device_id;
     {
       std::lock_guard lock(mutex_);
       api_base = session_.api_base_url;
+      access_token = session_.access_token;
       refresh_token = session_.refresh_token;
+      if (session_.auto_bind_local && !last_synced_device_id_.empty()) {
+        synced_device_id = last_synced_device_id_;
+      }
       session_.access_token.clear();
       session_.refresh_token.clear();
       session_.user = UserInfo{};
@@ -293,6 +338,7 @@ void AccountManager::RequestLogout() {
       last_synced_in_control_ = false;
       last_synced_controlled_by_.clear();
       local_sync_queued_ = false;
+      local_sync_dirty_ = false;
       devices_refresh_queued_ = false;
       last_heartbeat_at_ = {};
       last_devices_refresh_at_ = {};
@@ -301,6 +347,12 @@ void AccountManager::RequestLogout() {
       status_message_ = "已退出登录";
       error_message_.clear();
       BumpRevisionLocked();
+      NotifySseSessionChangedLocked();
+    }
+    AbortSseStream();
+    if (!synced_device_id.empty() && !access_token.empty()) {
+      AccountClient::MarkDeviceOffline(api_base, access_token,
+                                       synced_device_id);
     }
     if (!refresh_token.empty()) {
       AccountClient::Logout(api_base, refresh_token);
@@ -627,6 +679,9 @@ bool AccountManager::TryRefreshSession(std::unique_lock<std::mutex>& lock) {
   lock.unlock();
   const auto res = AccountClient::Refresh(api_base, refresh_token, label);
   lock.lock();
+  if (session_.refresh_token != refresh_token) {
+    return session_.LoggedIn();
+  }
   if (!res.ok) {
     if (res.status_code == 401 || res.status_code == 403) {
       session_.access_token.clear();
@@ -644,7 +699,120 @@ bool AccountManager::TryRefreshSession(std::unique_lock<std::mutex>& lock) {
   session_.user = res.value.user;
   if (store_) store_->Save(session_);
   BumpRevisionLocked();
+  NotifySseSessionChangedLocked();
   return true;
+}
+
+void AccountManager::NotifySseSessionChangedLocked() {
+  ++sse_session_epoch_;
+  sse_cv_.notify_all();
+}
+
+void AccountManager::AbortSseStream() {
+  std::lock_guard lock(sse_cancel_mutex_);
+  if (sse_cancel_fn_) {
+    sse_cancel_fn_();
+  }
+}
+
+void AccountManager::ApplyDevicesSnapshot(std::vector<DeviceRecord> next_devices,
+                                          bool silent) {
+  std::lock_guard lock(mutex_);
+  if (!session_.LoggedIn()) return;
+  const bool changed = !DeviceRecordsEqual(devices_, next_devices);
+  devices_ = std::move(next_devices);
+  last_devices_refresh_at_ = std::chrono::steady_clock::now();
+  std::vector<std::string> next_known = session_.known_device_ids;
+  bool known_changed = false;
+  for (const auto& d : devices_) {
+    if (!d.device_id.empty() &&
+        std::find(next_known.begin(), next_known.end(), d.device_id) ==
+            next_known.end()) {
+      next_known.push_back(d.device_id);
+      known_changed = true;
+    }
+  }
+  if (known_changed) {
+    session_.known_device_ids = std::move(next_known);
+    if (store_) store_->Save(session_);
+  }
+  if (changed || !silent) {
+    BumpRevisionLocked();
+  }
+}
+
+void AccountManager::SseLoop() {
+  int backoff_sec = 1;
+  while (true) {
+    std::string api_base;
+    std::string token;
+    uint64_t epoch = 0;
+    {
+      std::unique_lock lock(mutex_);
+      sse_cv_.wait(lock, [this] { return !running_ || session_.LoggedIn(); });
+      if (!running_) break;
+      api_base = session_.api_base_url;
+      token = session_.access_token;
+      epoch = sse_session_epoch_;
+    }
+
+    const auto result = AccountClient::StreamDeviceEvents(
+        api_base, token,
+        [this, &backoff_sec]() {
+          backoff_sec = 1;
+          std::lock_guard lock(mutex_);
+          sse_connected_ = true;
+        },
+        [this](std::vector<DeviceRecord> next_devices) {
+          ApplyDevicesSnapshot(std::move(next_devices), true);
+        },
+        [this, epoch](std::function<void()> cancel_fn) {
+          if (!cancel_fn) {
+            std::lock_guard cancel_lock(sse_cancel_mutex_);
+            sse_cancel_fn_ = nullptr;
+            return;
+          }
+          std::lock_guard lock(mutex_);
+          std::lock_guard cancel_lock(sse_cancel_mutex_);
+          if (!running_ || !session_.LoggedIn() ||
+              sse_session_epoch_ != epoch) {
+            cancel_fn();
+            sse_cancel_fn_ = nullptr;
+          } else {
+            sse_cancel_fn_ = std::move(cancel_fn);
+          }
+        });
+
+    {
+      std::lock_guard lock(mutex_);
+      sse_connected_ = false;
+      if (!running_) break;
+      if (sse_session_epoch_ != epoch || !session_.LoggedIn()) {
+        backoff_sec = 1;
+        continue;
+      }
+    }
+
+    if (result.status_code == 401) {
+      std::unique_lock lock(mutex_);
+      if (running_ && session_.LoggedIn() && sse_session_epoch_ == epoch &&
+          TryRefreshSession(lock)) {
+        backoff_sec = 1;
+        continue;
+      }
+    }
+
+    std::unique_lock lock(mutex_);
+    sse_cv_.wait_for(lock, std::chrono::seconds(backoff_sec), [this, epoch] {
+      return !running_ || !session_.LoggedIn() || sse_session_epoch_ != epoch;
+    });
+    if (!running_) break;
+    if (sse_session_epoch_ == epoch) {
+      backoff_sec = std::min(backoff_sec * 2, 5);
+    } else {
+      backoff_sec = 1;
+    }
+  }
 }
 
 void AccountManager::FetchDevicesOnWorker(bool silent) {
@@ -685,26 +853,7 @@ void AccountManager::FetchDevicesOnWorker(bool silent) {
     }
     return;
   }
-  std::lock_guard lock(mutex_);
-  const bool changed = !DeviceRecordsEqual(devices_, res.value);
-  devices_ = std::move(res.value);
-  std::vector<std::string> next_known = session_.known_device_ids;
-  bool known_changed = false;
-  for (const auto& d : devices_) {
-    if (!d.device_id.empty() &&
-        std::find(next_known.begin(), next_known.end(), d.device_id) ==
-            next_known.end()) {
-      next_known.push_back(d.device_id);
-      known_changed = true;
-    }
-  }
-  if (known_changed) {
-    session_.known_device_ids = std::move(next_known);
-    if (store_) store_->Save(session_);
-  }
-  if (changed || !silent) {
-    BumpRevisionLocked();
-  }
+  ApplyDevicesSnapshot(std::move(res.value), silent);
 }
 
 bool AccountManager::SyncLocalBindOnWorker(bool force_bind,
@@ -713,7 +862,16 @@ bool AccountManager::SyncLocalBindOnWorker(bool force_bind,
     AccountManager* self;
     ~QueueGuard() {
       std::lock_guard lock(self->mutex_);
-      self->local_sync_queued_ = false;
+      if (self->local_sync_dirty_ && self->running_ &&
+          self->session_.LoggedIn() && self->session_.auto_bind_local) {
+        self->local_sync_dirty_ = false;
+        self->tasks_.push_back(
+            WorkerTask{[s = self] { s->SyncLocalBindOnWorker(false, false); },
+                       false});
+        self->cv_.notify_one();
+      } else {
+        self->local_sync_queued_ = false;
+      }
     }
   } guard{this};
 
@@ -805,6 +963,13 @@ bool AccountManager::SyncLocalBindOnWorker(bool force_bind,
     last_synced_controlled_by_ = controlled_by;
     last_heartbeat_at_ = std::chrono::steady_clock::now();
     local_sync_backoff_until_ = {};
+    for (auto& existing : devices_) {
+      if (existing.device_id == res.value.device_id) {
+        existing = res.value;
+        BumpRevisionLocked();
+        break;
+      }
+    }
   }
   if (refresh_devices && !routine_heartbeat) {
     FetchDevicesOnWorker();

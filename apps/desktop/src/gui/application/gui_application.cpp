@@ -5283,17 +5283,21 @@ void GuiApplication::SyncAccountUi() {
   std::vector<std::string> presence_ids;
   presence_ids.reserve(snap.devices.size());
   for (const auto& d : snap.devices) {
+    const auto signal_online_opt = device_presence_cache_.GetOnline(d.device_id);
     const bool online =
-        device_presence_cache_.IsOnline(d.device_id) || d.online_recent ||
-        (!local_id.empty() && d.device_id == local_id && signal_connected_);
+        (!local_id.empty() && d.device_id == local_id && signal_connected_) ||
+        (signal_online_opt.has_value() ? *signal_online_opt : d.online_recent);
     const auto active_session = FindRemoteSession(d.device_id);
     const bool controlled_by_self =
         active_session && !active_session->closing_ &&
         active_session->connection_established_;
     const bool is_local = (!local_id.empty() && d.device_id == local_id);
-    const bool in_control = is_local ? local_in_control : d.in_control;
-    const std::string& controlled_by =
-        is_local ? local_controlled_by : d.controlled_by;
+    const bool in_control =
+        is_local ? local_in_control
+                 : (d.in_control && (online || controlled_by_self));
+    const std::string controlled_by =
+        is_local ? local_controlled_by
+                 : (in_control ? d.controlled_by : std::string());
     presence_sig += d.device_id;
     presence_sig.push_back(online ? '1' : '0');
     presence_sig.push_back(in_control ? '1' : '0');
@@ -5314,6 +5318,9 @@ void GuiApplication::SyncAccountUi() {
     if (!account_presence_ids_.empty()) {
       need_to_send_recent_connections_ = true;
     }
+  } else if (snap.revision != ui_->account_ui_revision &&
+             !account_presence_ids_.empty()) {
+    need_to_send_recent_connections_ = true;
   }
 
   if (snap.revision == ui_->account_ui_revision &&
@@ -5368,16 +5375,22 @@ void GuiApplication::SyncAccountUi() {
     item.group_name = UiText(d.group_name);
     item.relation = UiText(d.relation);
     item.has_password = d.has_password;
-    item.online = device_presence_cache_.IsOnline(d.device_id) ||
-                  d.online_recent ||
-                  (!local_id.empty() && d.device_id == local_id && signal_connected_);
     item.is_local = (!local_id.empty() && d.device_id == local_id);
+    const auto signal_online_opt = device_presence_cache_.GetOnline(d.device_id);
+    item.online =
+        item.is_local
+            ? signal_connected_.load()
+            : (signal_online_opt.has_value() ? *signal_online_opt
+                                             : d.online_recent);
     const auto active_session = FindRemoteSession(d.device_id);
     item.controlled_by_self = active_session && !active_session->closing_ &&
                               active_session->connection_established_;
-    item.in_control = item.is_local ? local_in_control : d.in_control;
-    item.controlled_by =
-        UiText(item.is_local ? local_controlled_by : d.controlled_by);
+    item.in_control =
+        item.is_local ? local_in_control
+                      : (d.in_control && (item.online || item.controlled_by_self));
+    item.controlled_by = UiText(
+        item.is_local ? local_controlled_by
+                      : (item.in_control ? d.controlled_by : std::string()));
     item.has_thumbnail = false;
     if (const auto thumb_it = device_thumbnails.find(d.device_id);
         thumb_it != device_thumbnails.end()) {
