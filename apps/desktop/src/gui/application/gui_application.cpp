@@ -2194,10 +2194,15 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     if (config_center_->SetTrustedDevicesOnly(trusted_only) != 0) {
       return false;
     }
-    main->set_trusted_devices_only(trusted_only);
-    if (ui_ && ui_->wall) {
-      ui_->wall->set_trusted_devices_only(trusted_only);
+    if (ui_) {
+      for (const auto& window : {ui_->main, ui_->wall}) {
+        window->set_trusted_devices_only(trusted_only);
+      }
+    } else {
+      main->set_trusted_devices_only(trusted_only);
     }
+    TickControllerTrust();
+    PublishSharedIdentity(true);
     return true;
   });
   main->on_signal_reconnect_requested([this](bool register_device) {

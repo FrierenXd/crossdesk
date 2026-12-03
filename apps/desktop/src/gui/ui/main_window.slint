@@ -2211,8 +2211,8 @@ export component MainWindow inherits Window {
                 root.menu-open = false;
                 root.uu-header-more-open = false;
                 if root.announcement-unread > 0 || !root.update-available {
-                    root.open-messages();
                     root.messages-open = true;
+                    root.refresh-announcements();
                 } else {
                     root.about-open = true;
                 }
@@ -2508,12 +2508,16 @@ export component MainWindow inherits Window {
                                                 input-type: InputType.number;
                                                 vertical-alignment: center;
                                                 enabled: root.lan-mode && !root.lan-password-pending && (root.lan-listen-all || root.lan-interfaces.length > 0);
+                                                changed has-focus => {
+                                                    root.lan-port-editing = self.has-focus;
+                                                    if !self.has-focus && root.lan-port-dirty && root.lan-access-warning == "" { root.lan-apply-pending = true; }
+                                                }
                                                 edited => {
                                                     root.lan-port-dirty = true;
-                                                    let cleaned = root.format-lan-port(self.text);
-                                                    self.text = cleaned;
+                                                    root.lan-endpoint-error = "";
+                                                    root.copy-feedback = CopyFeedback.idle;
                                                 }
-                                                accepted => { root.apply-lan-endpoint(); focus-sink.focus(); }
+                                                accepted => { if root.apply-lan-endpoint() { focus-sink.focus(); } }
                                             }
                                         }
                                     }
