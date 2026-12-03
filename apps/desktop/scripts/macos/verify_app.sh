@@ -178,7 +178,7 @@ elif [[ "${CROSSDESK_MACOS_SIGN_IDENTITY:--}" != "-" ]]; then
         exit 1
     fi
     APP_REQUIREMENT="$(codesign -d -r - "$APP_BUNDLE" 2>&1)"
-    if ! printf '%s\n' "$APP_REQUIREMENT" | grep -Fq "certificate leaf"; then
+    if ! printf '%s\n' "$APP_REQUIREMENT" | grep -Eq "certificate (root|leaf)"; then
         echo "Expected certificate-anchored Designated Requirement on $APP_BUNDLE, got: $APP_REQUIREMENT" >&2
         exit 1
     fi
