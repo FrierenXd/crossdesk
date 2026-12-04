@@ -2,6 +2,7 @@
 
 #include <app_version.h>
 #include <httplib.h>
+#include "common/windows_tls_verify.h"
 #include <nlohmann/json.hpp>
 #include <openssl/evp.h>
 #include <openssl/rand.h>
@@ -254,6 +255,7 @@ void DownloadPackageFromUrl(const std::string& initial_url, const Artifact& arti
     client.set_write_timeout(10);
     client.set_max_timeout(30 * 60 * 1000);
     client.set_follow_location(false);
+    crossdesk::ConfigureWindowsTlsVerification(&client, origin);
 #if defined(__linux__)
     for (const char* bundle : {
              "/etc/ssl/certs/ca-certificates.crt",

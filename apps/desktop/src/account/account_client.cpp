@@ -1,6 +1,7 @@
 #include "account_client.h"
 
 #include <httplib.h>
+#include "common/windows_tls_verify.h"
 #include <nlohmann/json.hpp>
 
 #include <atomic>
@@ -107,8 +108,8 @@ struct RawHttpResponse {
   std::string transport_error;
 };
 
-void ConfigureHttpClient(httplib::Client* cli, int connect_sec, int read_sec,
-                         int write_sec) {
+void ConfigureHttpClient(httplib::Client* cli, const std::string& origin,
+                         int connect_sec, int read_sec, int write_sec) {
   cli->set_connection_timeout(connect_sec);
   cli->set_read_timeout(read_sec);
   cli->set_write_timeout(write_sec);
@@ -116,6 +117,7 @@ void ConfigureHttpClient(httplib::Client* cli, int connect_sec, int read_sec,
   cli->set_follow_location(false);
 #ifdef CPPHTTPLIB_OPENSSL_SUPPORT
   cli->enable_server_certificate_verification(true);
+  crossdesk::ConfigureWindowsTlsVerification(cli, origin);
 #ifdef __linux__
   ConfigureLinuxCaCerts(cli);
 #endif
@@ -134,7 +136,8 @@ struct KeepAlivePool {
         timeout_sec != read_sec) {
       client = std::make_unique<httplib::Client>(target_origin);
       const int connect_sec = read_sec < 4 ? read_sec : 4;
-      ConfigureHttpClient(client.get(), connect_sec, read_sec, read_sec);
+      ConfigureHttpClient(client.get(), target_origin, connect_sec, read_sec,
+                          read_sec);
       origin = target_origin;
       timeout_sec = read_sec;
     }
@@ -205,6 +208,12 @@ RawHttpResponse SendJsonRequest(const std::string& api_base,
     }
     LOG_WARN("Account API {} {} transport error: {}", method, full_path,
              resp.transport_error);
+#ifdef CPPHTTPLIB_OPENSSL_SUPPORT
+    if (res.ssl_error() != 0 || res.ssl_openssl_error() != 0) {
+      LOG_WARN("Account API {} {} SSL error={}, OpenSSL error={}", method,
+               full_path, res.ssl_error(), res.ssl_openssl_error());
+    }
+#endif
     return resp;
   }
   return resp;
@@ -562,7 +571,7 @@ SseStreamResult AccountClient::StreamDeviceEvents(
   }
 
   httplib::Client cli(parsed.origin);
-  ConfigureHttpClient(&cli, 5, 35, 5);
+  ConfigureHttpClient(&cli, parsed.origin, 5, 35, 5);
 
   std::atomic<bool> cancelled{false};
   struct CancelCleanup {

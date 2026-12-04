@@ -7,6 +7,7 @@
 #include "version_checker.h"
 
 #include <httplib.h>
+#include "common/windows_tls_verify.h"
 #include <nlohmann/json.hpp>
 
 #include "rd_log.h"
@@ -161,6 +162,7 @@ std::optional<httplib::Result> FetchVersionManifestFromUrl(
     cli.set_write_timeout(5);
     cli.set_max_timeout(15000);
     cli.set_follow_location(false);
+    ConfigureWindowsTlsVerification(&cli, origin);
 
 #if defined(CPPHTTPLIB_OPENSSL_SUPPORT) && defined(__linux__)
     ConfigureLinuxCaCerts(&cli);

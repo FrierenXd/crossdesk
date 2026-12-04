@@ -639,7 +639,7 @@ function setup_targets()
             {defines = {version_define, "CROSSDESK_UPDATE_PUBLIC_KEY=\"" .. update_key .. "\""}})
         if is_os("windows") then
             add_files("apps/desktop/src/platform/windows/updater/*.cpp")
-            add_syslinks("Advapi32", "Shell32", "Ole32", {public = true})
+            add_syslinks("Advapi32", "Shell32", "Ole32", "Crypt32", {public = true})
         else
             add_files("apps/desktop/src/platform/common/updater_posix.cpp")
             if is_os("macosx") then
@@ -686,9 +686,12 @@ function setup_targets()
         add_deps("rd_log")
         add_files("apps/desktop/src/account/*.cpp")
         add_includedirs("apps/desktop/src/account", {public = true})
+        add_includedirs("apps/desktop/src")
         if is_os("macosx") then
             add_defines("CPPHTTPLIB_USE_CERTS_FROM_MACOSX_KEYCHAIN")
             add_frameworks("Security", "CoreFoundation")
+        elseif is_os("windows") then
+            add_syslinks("Crypt32", {public = true})
         end
 
     target("tools")
