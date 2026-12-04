@@ -307,7 +307,7 @@ func TestPortalAndLatestRelease(t *testing.T) {
 	req := httptest.NewRequest("GET", "/", nil)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "全平台最新版本下载") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "ufreedesk") || !strings.Contains(rec.Body.String(), "全平台下载") {
 		t.Fatalf("expected portal HTML on /, got %d", rec.Code)
 	}
 
