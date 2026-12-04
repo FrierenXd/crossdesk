@@ -64,9 +64,20 @@ APP_SECRET_KEY=${SECRET_KEY}
 ADMIN_USERNAME=admin
 ADMIN_PASSWORD=${ADMIN_PWD}
 TRUST_PROXY=true
+SIGNAL_CLIENT_KEYS=4296fb5bc5fb116bc7a4adf105c2ae5d
+SIGNAL_UPSTREAM_ADDR=host.docker.internal:9099
+SIGNAL_UPSTREAM_HOST=uu.chengyifei.top:9099
+SIGNAL_UPSTREAM_TLS=true
+SIGNAL_AUTH_MODE=client_key
 ENVEOF
   chmod 600 .env
   echo "GENERATED_ADMIN_PASSWORD=${ADMIN_PWD}"
+else
+  grep -q '^SIGNAL_CLIENT_KEYS=' .env || echo 'SIGNAL_CLIENT_KEYS=4296fb5bc5fb116bc7a4adf105c2ae5d' >> .env
+  grep -q '^SIGNAL_UPSTREAM_ADDR=' .env || echo 'SIGNAL_UPSTREAM_ADDR=host.docker.internal:9099' >> .env
+  grep -q '^SIGNAL_UPSTREAM_HOST=' .env || echo 'SIGNAL_UPSTREAM_HOST=uu.chengyifei.top:9099' >> .env
+  grep -q '^SIGNAL_UPSTREAM_TLS=' .env || echo 'SIGNAL_UPSTREAM_TLS=true' >> .env
+  grep -q '^SIGNAL_AUTH_MODE=' .env || echo 'SIGNAL_AUTH_MODE=client_key' >> .env
 fi
 
 docker compose up -d --build
@@ -140,6 +151,21 @@ server {
   add_header Strict-Transport-Security "max-age=15552000" always;
 
   set $crossdesk_account_upstream "http://crossdesk_account:8090";
+
+  location = /signal {
+    proxy_pass $crossdesk_account_upstream;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_buffering off;
+    proxy_cache off;
+    proxy_read_timeout 86400s;
+    proxy_send_timeout 86400s;
+  }
 
   location ^~ /account/ {
     rewrite ^/account/(.*)$ /$1 break;

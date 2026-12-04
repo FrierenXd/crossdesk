@@ -65,6 +65,7 @@
         <button class="tab active" id="tab-btn-users" onclick="switchTab('users')">团队账号</button>
         <button class="tab" id="tab-btn-invites" onclick="switchTab('invites')">邀请码</button>
         <button class="tab" id="tab-btn-devices" onclick="switchTab('devices')">全部设备</button>
+        <button class="tab" id="tab-btn-gateway" onclick="switchTab('gateway')">中继鉴权</button>
       </div>
 
       <div id="panel-users">
@@ -117,6 +118,31 @@
           <table>
             <thead><tr><th>归属用户</th><th>设备 ID</th><th>备注名</th><th>主机名/系统</th><th>分组</th><th>类型</th><th>免密凭据</th><th>最近心跳</th></tr></thead>
             <tbody id="devices-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="panel-gateway" class="hidden">
+        <div class="card">
+          <h3 style="margin-top:0;font-size:15px">中继信令鉴权网关策略（A + B 可切换）</h3>
+          <p style="font-size:12px;color:var(--muted);margin-top:0">
+            所有新版客户端通过 <span class="mono">wss://uu.chengyifei.top/signal</span>（443 端口）接入中继。策略切换即时生效，无需重启服务。
+          </p>
+          <div class="row" style="margin-bottom:12px">
+            <div>当前模式：<strong id="gw-mode-badge">—</strong></div>
+            <div style="font-size:13px;color:var(--muted)" id="gw-stats"></div>
+          </div>
+          <div class="row">
+            <button id="btn-mode-a" class="secondary" onclick="setGatewayMode('client_key', false)">切到方案 A：仅校验专属客户端密钥（兼容免登录/无人值守）</button>
+            <button id="btn-mode-b" class="secondary" onclick="setGatewayMode('account_required', false)">切到方案 B：必须登录团队账号（最高安全）</button>
+            <button id="btn-mode-b-kick" class="danger" onclick="setGatewayMode('account_required', true)">切到方案 B 并踢掉未登录连接</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3 style="margin-top:0;font-size:15px">当前通过鉴权网关在线的连接</h3>
+          <table>
+            <thead><tr><th>连接 ID</th><th>认证方式</th><th>归属账号</th><th>来源 IP</th><th>连接时间</th></tr></thead>
+            <tbody id="gw-conns-tbody"></tbody>
           </table>
         </div>
       </div>
@@ -174,7 +200,7 @@
     }
 
     function switchTab(name) {
-      ['users', 'invites', 'devices'].forEach(t => {
+      ['users', 'invites', 'devices', 'gateway'].forEach(t => {
         document.getElementById('panel-' + t).classList.toggle('hidden', t !== name);
         document.getElementById('tab-btn-' + t).classList.toggle('active', t === name);
       });
@@ -199,14 +225,16 @@
 
     async function refreshAll() {
       try {
-        const [uRes, iRes, dRes] = await Promise.all([
+        const [uRes, iRes, dRes, gRes] = await Promise.all([
           api('/admin/users'),
           api('/admin/invites'),
-          api('/admin/devices')
+          api('/admin/devices'),
+          api('/admin/signal-gateway')
         ]);
         renderUsers(uRes.users || []);
         renderInvites(iRes.invites || []);
         renderDevices(dRes.devices || []);
+        renderGateway(gRes);
       } catch (e) {
         if (/unauthorized|expired|invalid_token/i.test(e.message)) logout();
         showMsg(e.message, false);
@@ -224,6 +252,7 @@
           <td><span class="badge ${u.disabled ? 'off' : 'ok'}">${u.disabled ? '已禁用' : '正常'}</span></td>
           <td class="row">
             <button class="secondary sm" onclick="resetPassword(${u.id}, '${esc(u.username)}')">重置密码</button>
+            <button class="secondary sm" onclick="resetRelayToken(${u.id}, '${esc(u.username)}')">重置中继凭证</button>
             ${u.id !== me.id ? `<button class="secondary sm" onclick="toggleDisable(${u.id}, ${!u.disabled})">${u.disabled ? '启用' : '禁用'}</button>` : ''}
             ${u.id !== me.id ? `<button class="danger sm" onclick="deleteUser(${u.id}, '${esc(u.username)}')">删除</button>` : ''}
           </td>
@@ -267,6 +296,54 @@
           <td>${d.online_recent ? '<span class="badge ok">在线</span> ' : ''}${fmtTime(d.last_seen_at)}</td>
         </tr>
       `).join('');
+    }
+
+    function renderGateway(g) {
+      const isB = g.auth_mode === 'account_required';
+      document.getElementById('gw-mode-badge').innerHTML = isB
+        ? '<span class="badge info">方案 B（必须登录团队账号）</span>'
+        : '<span class="badge ok">方案 A（校验专属客户端密钥）</span>';
+      document.getElementById('btn-mode-a').className = isB ? 'secondary' : '';
+      document.getElementById('btn-mode-b').className = isB ? '' : 'secondary';
+      let stats = `当前在线 ${g.active_total || 0}（账号认证 ${g.active_account_authed || 0} / 仅密钥 ${g.active_client_key_only || 0}） · 累计放行 ${g.accepted_total || 0} · 拦截 ${g.rejected_total || 0}`;
+      if (g.last_rejected_at) {
+        stats += `（最近拦截：${esc(g.last_rejected_reason || '—')} @ ${esc(g.last_rejected_ip || '—')} ${fmtTime(g.last_rejected_at)}）`;
+      }
+      document.getElementById('gw-stats').textContent = stats;
+      const conns = g.connections || [];
+      document.getElementById('gw-conns-tbody').innerHTML = conns.length ? conns.map(c => `
+        <tr>
+          <td class="mono">#${c.id}</td>
+          <td><span class="badge ${c.auth_method === 'account_token' ? 'ok' : 'info'}">${c.auth_method === 'account_token' ? '客户端密钥 + 账号' : '仅客户端密钥'}</span></td>
+          <td class="mono">${esc(c.username || '未登录')}</td>
+          <td class="mono">${esc(c.remote_ip || '—')}</td>
+          <td>${fmtTime(c.connected_at)}</td>
+        </tr>
+      `).join('') : '<tr><td colspan="5" style="color:var(--muted)">暂无通过新网关接入的活跃连接</td></tr>';
+    }
+
+    async function setGatewayMode(mode, disconnectAnonymous) {
+      if (mode === 'account_required' && !confirm(disconnectAnonymous
+        ? '确认切换为「方案 B：必须登录账号」并立即断开未登录的网关连接？'
+        : '确认切换为「方案 B：必须登录账号」？未登录账号的设备重连时将被拒绝。')) return;
+      try {
+        const res = await api('/admin/signal-gateway', {
+          method: 'PATCH',
+          body: JSON.stringify({ auth_mode: mode, disconnect_anonymous: disconnectAnonymous })
+        });
+        showMsg('策略已切换为 ' + (res.auth_mode === 'account_required' ? '方案 B（强制账号登录）' : '方案 A（客户端密钥）') +
+          (res.disconnected_anonymous ? `，已断开 ${res.disconnected_anonymous} 个未登录连接` : ''), true);
+        await refreshAll();
+      } catch (e) { showMsg(e.message, false); }
+    }
+
+    async function resetRelayToken(id, username) {
+      if (!confirm('确认重置 ' + username + ' 的中继凭证并断开其当前中继连接？（该用户重新登录或刷新后将自动获得新凭证）')) return;
+      try {
+        const res = await api('/admin/users/' + id + '/reset-relay-token', { method: 'POST' });
+        showMsg(`已重置 ${username} 的中继凭证（断开 ${res.disconnected || 0} 个连接）`, true);
+        await refreshAll();
+      } catch (e) { showMsg(e.message, false); }
     }
 
     async function createUser() {

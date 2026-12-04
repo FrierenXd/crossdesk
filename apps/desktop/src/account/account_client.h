@@ -38,8 +38,8 @@ class AccountClient {
   static VoidResult Logout(const std::string& api_base,
                            const std::string& refresh_token);
 
-  static ApiResult<UserInfo> GetMe(const std::string& api_base,
-                                   const std::string& access_token);
+  static ApiResult<MeInfo> GetMe(const std::string& api_base,
+                                 const std::string& access_token);
 
   static ApiResult<std::vector<DeviceRecord>> ListDevices(
       const std::string& api_base, const std::string& access_token);

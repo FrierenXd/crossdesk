@@ -37,6 +37,7 @@ SessionData AccountStore::Load() const {
     }
     data.access_token = j.value("access_token", "");
     data.refresh_token = j.value("refresh_token", "");
+    data.relay_token = j.value("relay_token", "");
     data.auto_bind_local = j.value("auto_bind_local", true);
     data.local_alias = j.value("local_alias", "");
     data.local_group = j.value("local_group", "");
@@ -70,6 +71,7 @@ bool AccountStore::Save(const SessionData& session) const {
                                                     : session.api_base_url},
       {"access_token", session.access_token},
       {"refresh_token", session.refresh_token},
+      {"relay_token", session.relay_token},
       {"auto_bind_local", session.auto_bind_local},
       {"local_alias", session.local_alias},
       {"local_group", session.local_group},

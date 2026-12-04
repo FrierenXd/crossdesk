@@ -33,6 +33,7 @@ type Server struct {
 	limiter  *rateLimiter
 	releases *releaseCache
 	hub      *eventHub
+	gateway  *signalGateway
 }
 
 func NewServer(cfg *config.Config, st *store.Store, cm *crypto.Manager) *Server {
@@ -44,6 +45,7 @@ func NewServer(cfg *config.Config, st *store.Store, cm *crypto.Manager) *Server 
 		limiter:  newRateLimiter(30, time.Minute),
 		releases: newReleaseCache(),
 		hub:      newEventHub(),
+		gateway:  newSignalGateway(),
 	}
 	s.registerRoutes()
 	s.startExpiryWatcher()
@@ -51,6 +53,9 @@ func NewServer(cfg *config.Config, st *store.Store, cm *crypto.Manager) *Server 
 }
 
 func (s *Server) Close() {
+	if s.gateway != nil {
+		s.gateway.CloseAll()
+	}
 	if s.hub != nil {
 		s.hub.Close()
 	}
@@ -74,6 +79,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/health", s.handleHealth)
 	s.mux.HandleFunc("GET /api/v1/releases/latest", s.handleLatestRelease)
 	s.mux.HandleFunc("GET /api/v1/events", s.handleEvents)
+	s.mux.HandleFunc("GET /signal", s.handleSignalGateway)
 
 	// Auth endpoints (public registration is closed; register requires invite_code)
 	s.mux.HandleFunc("POST /api/v1/auth/login", s.rateLimit(s.handleLogin))
@@ -98,10 +104,13 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/admin/users", s.requireAdmin(s.handleAdminCreateUser))
 	s.mux.HandleFunc("PATCH /api/v1/admin/users/{id}", s.requireAdmin(s.handleAdminUpdateUser))
 	s.mux.HandleFunc("DELETE /api/v1/admin/users/{id}", s.requireAdmin(s.handleAdminDeleteUser))
+	s.mux.HandleFunc("POST /api/v1/admin/users/{id}/reset-relay-token", s.requireAdmin(s.handleAdminResetUserRelayToken))
 	s.mux.HandleFunc("GET /api/v1/admin/invites", s.requireAdmin(s.handleAdminListInvites))
 	s.mux.HandleFunc("POST /api/v1/admin/invites", s.requireAdmin(s.handleAdminCreateInvite))
 	s.mux.HandleFunc("DELETE /api/v1/admin/invites/{code}", s.requireAdmin(s.handleAdminRevokeInvite))
 	s.mux.HandleFunc("GET /api/v1/admin/devices", s.requireAdmin(s.handleAdminListDevices))
+	s.mux.HandleFunc("GET /api/v1/admin/signal-gateway", s.requireAdmin(s.handleAdminGetSignalGateway))
+	s.mux.HandleFunc("PATCH /api/v1/admin/signal-gateway", s.requireAdmin(s.handleAdminUpdateSignalGateway))
 }
 
 func (s *Server) handleRootRedirect(w http.ResponseWriter, r *http.Request) {
@@ -270,7 +279,10 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
-	writeJSON(w, http.StatusOK, map[string]any{"user": user})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"user":        user,
+		"relay_token": user.RelayToken,
+	})
 }
 
 func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
@@ -648,6 +660,9 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "update_failed", "failed to update user")
 		return
 	}
+	if user.Disabled && s.gateway != nil {
+		s.gateway.DisconnectUser(user.ID)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"user": user})
 }
 
@@ -668,6 +683,9 @@ func (s *Server) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
 	} else if err != nil {
 		writeError(w, http.StatusInternalServerError, "delete_failed", "failed to delete user")
 		return
+	}
+	if s.gateway != nil {
+		s.gateway.DisconnectUser(targetID)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -768,6 +786,7 @@ func (s *Server) issueTokenPair(ctx context.Context, user *store.User, deviceLab
 	return map[string]any{
 		"access_token":  accessToken,
 		"refresh_token": refreshToken,
+		"relay_token":   user.RelayToken,
 		"expires_in":    int(s.cfg.AccessTokenTTL.Seconds()),
 		"user":          user,
 	}, nil

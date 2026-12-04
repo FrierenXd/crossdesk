@@ -310,12 +310,18 @@ void GuiApplication::TickLocalHost() {
         } else if (op == "config") {
           const auto previous = config_center_->ExportSharedHostConfig();
           const auto server = ServerSettings(*config_center_);
+          const std::string previous_relay_token =
+              config_center_->GetSignalRelayToken();
           bool ok = config_center_->ApplySharedHostConfig(message.at("config")) == 0;
-          const bool reconnect = server != ServerSettings(*config_center_);
-          if (ok && reconnect && HasActiveSession()) {
+          const bool endpoint_changed = server != ServerSettings(*config_center_);
+          const bool relay_token_changed =
+              previous_relay_token != config_center_->GetSignalRelayToken();
+          if (ok && endpoint_changed && HasActiveSession()) {
             config_center_->ApplySharedHostConfig(previous);
             ok = false;
           }
+          const bool reconnect =
+              endpoint_changed || (relay_token_changed && !HasActiveSession());
           if (ok) {
             devices_.SetNativeCursorPolicy(message.value("privacy_on_connect", true),
                                            host_cursor_preference_);

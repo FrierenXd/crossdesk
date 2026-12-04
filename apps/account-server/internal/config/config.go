@@ -23,6 +23,11 @@ type Config struct {
 	ReleaseManifestURL string
 	ReleasePageURL     string
 	WebClientURL       string
+	SignalClientKeys   []string
+	SignalUpstreamAddr string
+	SignalUpstreamHost string
+	SignalUpstreamTLS  bool
+	SignalAuthMode     string
 }
 
 func Load() (*Config, error) {
@@ -38,6 +43,11 @@ func Load() (*Config, error) {
 		ReleaseManifestURL: envOrDefault("RELEASE_MANIFEST_URL", "https://github.com/FrierenXd/crossdesk/releases/latest/download/version.json"),
 		ReleasePageURL:     envOrDefault("RELEASE_PAGE_URL", "https://github.com/FrierenXd/crossdesk/releases/latest"),
 		WebClientURL:       envOrDefault("WEB_CLIENT_URL", "https://uu.chengyifei.top:8443"),
+		SignalClientKeys:   parseCSVEnv("SIGNAL_CLIENT_KEYS"),
+		SignalUpstreamAddr: envOrDefault("SIGNAL_UPSTREAM_ADDR", "host.docker.internal:9099"),
+		SignalUpstreamHost: envOrDefault("SIGNAL_UPSTREAM_HOST", "uu.chengyifei.top:9099"),
+		SignalUpstreamTLS:  envBoolOrDefault("SIGNAL_UPSTREAM_TLS", true),
+		SignalAuthMode:     normalizeSignalAuthMode(os.Getenv("SIGNAL_AUTH_MODE")),
 	}
 
 	if cfg.AppSecretKey == "" {
@@ -49,6 +59,30 @@ func Load() (*Config, error) {
 	}
 
 	return cfg, nil
+}
+
+func parseCSVEnv(key string) []string {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
+func normalizeSignalAuthMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "account_required", "account", "b":
+		return "account_required"
+	default:
+		return "client_key"
+	}
 }
 
 func loadOrCreateSecretFile(path string) (string, error) {

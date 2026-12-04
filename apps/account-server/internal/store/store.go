@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -25,6 +27,7 @@ type User struct {
 	Username     string `json:"username"`
 	DisplayName  string `json:"display_name"`
 	PasswordHash string `json:"-"`
+	RelayToken   string `json:"-"`
 	Role         string `json:"role"`
 	Disabled     bool   `json:"disabled"`
 	DeviceCount  int    `json:"device_count,omitempty"`
@@ -173,6 +176,12 @@ CREATE TABLE IF NOT EXISTS devices (
 );
 CREATE INDEX IF NOT EXISTS idx_devices_owner ON devices(owner_user_id);
 CREATE INDEX IF NOT EXISTS idx_devices_device_id ON devices(device_id);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+	key TEXT PRIMARY KEY,
+	value TEXT NOT NULL,
+	updated_at INTEGER NOT NULL
+);
 `
 	if _, err := s.db.Exec(schema); err != nil {
 		return err
@@ -181,12 +190,54 @@ CREATE INDEX IF NOT EXISTS idx_devices_device_id ON devices(device_id);
 		`ALTER TABLE devices ADD COLUMN in_control INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE devices ADD COLUMN controlled_by TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE devices ADD COLUMN control_updated_at INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE users ADD COLUMN relay_token TEXT NOT NULL DEFAULT ''`,
 	}
 	for _, stmt := range alterStatements {
 		if _, err := s.db.Exec(stmt); err != nil {
 			if !strings.Contains(strings.ToLower(err.Error()), "duplicate column") {
 				return err
 			}
+		}
+	}
+	if _, err := s.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_relay_token ON users(relay_token) WHERE relay_token != ''`); err != nil {
+		return err
+	}
+	if err := s.backfillRelayTokens(); err != nil {
+		return err
+	}
+	return nil
+}
+
+func generateRelayToken() (string, error) {
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buf), nil
+}
+
+func (s *Store) backfillRelayTokens() error {
+	rows, err := s.db.Query(`SELECT id FROM users WHERE relay_token = ''`)
+	if err != nil {
+		return err
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	_ = rows.Close()
+	for _, id := range ids {
+		tok, err := generateRelayToken()
+		if err != nil {
+			return err
+		}
+		if _, err := s.db.Exec(`UPDATE users SET relay_token = ? WHERE id = ? AND relay_token = ''`, tok, id); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -207,10 +258,14 @@ func (s *Store) CreateUser(ctx context.Context, username, displayName, passwordH
 	if role != "admin" {
 		role = "user"
 	}
+	relayToken, err := generateRelayToken()
+	if err != nil {
+		return nil, err
+	}
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO users (username, display_name, password_hash, role, disabled, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, 0, ?, ?)`,
-		username, displayName, passwordHash, role, now, now)
+		`INSERT INTO users (username, display_name, password_hash, relay_token, role, disabled, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
+		username, displayName, passwordHash, relayToken, role, now, now)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return nil, ErrConflict
@@ -251,10 +306,14 @@ func (s *Store) RegisterWithInvite(ctx context.Context, username, displayName, p
 		return nil, ErrInvalidInvite
 	}
 
+	relayToken, err := generateRelayToken()
+	if err != nil {
+		return nil, err
+	}
 	res, err := tx.ExecContext(ctx,
-		`INSERT INTO users (username, display_name, password_hash, role, disabled, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, 0, ?, ?)`,
-		username, displayName, passwordHash, role, now, now)
+		`INSERT INTO users (username, display_name, password_hash, relay_token, role, disabled, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
+		username, displayName, passwordHash, relayToken, role, now, now)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return nil, ErrConflict
@@ -277,22 +336,73 @@ func (s *Store) RegisterWithInvite(ctx context.Context, username, displayName, p
 func (s *Store) GetUserByUsername(ctx context.Context, username string) (*User, error) {
 	username = strings.ToLower(strings.TrimSpace(username))
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, username, display_name, password_hash, role, disabled, created_at, updated_at, last_login_at
+		`SELECT id, username, display_name, password_hash, relay_token, role, disabled, created_at, updated_at, last_login_at
 		 FROM users WHERE username = ?`, username)
 	return scanUser(row)
 }
 
 func (s *Store) GetUserByID(ctx context.Context, id int64) (*User, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, username, display_name, password_hash, role, disabled, created_at, updated_at, last_login_at
+		`SELECT id, username, display_name, password_hash, relay_token, role, disabled, created_at, updated_at, last_login_at
 		 FROM users WHERE id = ?`, id)
 	return scanUser(row)
+}
+
+func (s *Store) GetUserByRelayToken(ctx context.Context, token string) (*User, error) {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return nil, ErrNotFound
+	}
+	row := s.db.QueryRowContext(ctx,
+		`SELECT id, username, display_name, password_hash, relay_token, role, disabled, created_at, updated_at, last_login_at
+		 FROM users WHERE relay_token = ?`, token)
+	return scanUser(row)
+}
+
+func (s *Store) ResetUserRelayToken(ctx context.Context, userID int64) (string, error) {
+	token, err := generateRelayToken()
+	if err != nil {
+		return "", err
+	}
+	now := time.Now().Unix()
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE users SET relay_token = ?, updated_at = ? WHERE id = ?`,
+		token, now, userID)
+	if err != nil {
+		return "", err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return "", ErrNotFound
+	}
+	return token, nil
+}
+
+func (s *Store) GetSetting(ctx context.Context, key string) (string, bool, error) {
+	var value string
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM app_settings WHERE key = ?`, key).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return value, true, nil
+}
+
+func (s *Store) SetSetting(ctx context.Context, key, value string) error {
+	now := time.Now().Unix()
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)
+		 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+		key, value, now)
+	return err
 }
 
 func scanUser(row *sql.Row) (*User, error) {
 	var u User
 	var disabled int
-	err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, &u.Role, &disabled, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt)
+	err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, &u.RelayToken, &u.Role, &disabled, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

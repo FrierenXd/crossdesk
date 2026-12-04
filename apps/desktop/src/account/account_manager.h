@@ -26,6 +26,7 @@ struct AccountSnapshot {
   bool auto_bind_local = true;
   bool local_bound = false;
   std::string api_base_url = kDefaultAccountApiBase;
+  std::string relay_token;
   UserInfo user;
   std::vector<DeviceRecord> devices;
   std::vector<std::string> known_device_ids;
@@ -89,6 +90,7 @@ class AccountManager {
   void ApplyDevicesSnapshot(std::vector<DeviceRecord> next_devices,
                             bool silent);
   bool TryRefreshSession(std::unique_lock<std::mutex>& lock);
+  void SyncProfileOnWorker();
   void FetchDevicesOnWorker(bool silent = false);
   bool SyncLocalBindOnWorker(bool force_bind, bool refresh_devices = true);
   void SetMessages(const std::string& status, const std::string& error);

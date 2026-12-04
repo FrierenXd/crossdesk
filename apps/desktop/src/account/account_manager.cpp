@@ -83,6 +83,7 @@ void AccountManager::Start(const std::filesystem::path& config_dir) {
     busy_ = true;
     tasks_.push_back(WorkerTask{
         [this] {
+          SyncProfileOnWorker();
           bool should_bind = false;
           {
             std::lock_guard lock(mutex_);
@@ -225,6 +226,7 @@ void AccountManager::RequestLogin(const std::string& username,
       session_.api_base_url = base;
       session_.access_token = res.value.access_token;
       session_.refresh_token = res.value.refresh_token;
+      session_.relay_token = res.value.relay_token;
       session_.user = res.value.user;
       last_synced_device_id_.clear();
       last_synced_password_.clear();
@@ -284,6 +286,7 @@ void AccountManager::RequestRegister(const std::string& username,
       session_.api_base_url = base;
       session_.access_token = res.value.access_token;
       session_.refresh_token = res.value.refresh_token;
+      session_.relay_token = res.value.relay_token;
       session_.user = res.value.user;
       last_synced_device_id_.clear();
       last_synced_password_.clear();
@@ -330,6 +333,7 @@ void AccountManager::RequestLogout() {
       }
       session_.access_token.clear();
       session_.refresh_token.clear();
+      session_.relay_token.clear();
       session_.user = UserInfo{};
       devices_.clear();
       session_.known_device_ids.clear();
@@ -596,6 +600,7 @@ AccountSnapshot AccountManager::Snapshot() const {
   snap.busy = busy_;
   snap.auto_bind_local = session_.auto_bind_local;
   snap.api_base_url = session_.api_base_url;
+  snap.relay_token = session_.relay_token;
   snap.user = session_.user;
   snap.devices = devices_;
   snap.known_device_ids = session_.known_device_ids;
@@ -686,6 +691,7 @@ bool AccountManager::TryRefreshSession(std::unique_lock<std::mutex>& lock) {
     if (res.status_code == 401 || res.status_code == 403) {
       session_.access_token.clear();
       session_.refresh_token.clear();
+      session_.relay_token.clear();
       session_.user = UserInfo{};
       devices_.clear();
       if (store_) store_->Save(session_);
@@ -696,11 +702,56 @@ bool AccountManager::TryRefreshSession(std::unique_lock<std::mutex>& lock) {
   }
   session_.access_token = res.value.access_token;
   session_.refresh_token = res.value.refresh_token;
+  if (!res.value.relay_token.empty()) {
+    session_.relay_token = res.value.relay_token;
+  }
   session_.user = res.value.user;
   if (store_) store_->Save(session_);
   BumpRevisionLocked();
   NotifySseSessionChangedLocked();
   return true;
+}
+
+void AccountManager::SyncProfileOnWorker() {
+  std::string api_base;
+  std::string token;
+  {
+    std::lock_guard lock(mutex_);
+    if (!session_.LoggedIn()) return;
+    api_base = session_.api_base_url;
+    token = session_.access_token;
+  }
+  auto res = AccountClient::GetMe(api_base, token);
+  if (!res.ok && res.status_code == 401) {
+    {
+      std::unique_lock lock(mutex_);
+      if (TryRefreshSession(lock)) {
+        token = session_.access_token;
+      } else {
+        return;
+      }
+    }
+    res = AccountClient::GetMe(api_base, token);
+  }
+  if (!res.ok) return;
+  std::lock_guard lock(mutex_);
+  if (!session_.LoggedIn()) return;
+  bool changed = false;
+  if (!res.value.relay_token.empty() &&
+      session_.relay_token != res.value.relay_token) {
+    session_.relay_token = res.value.relay_token;
+    changed = true;
+  }
+  if (!res.value.user.username.empty() &&
+      (session_.user.display_name != res.value.user.display_name ||
+       session_.user.role != res.value.user.role)) {
+    session_.user = res.value.user;
+    changed = true;
+  }
+  if (changed) {
+    if (store_) store_->Save(session_);
+    BumpRevisionLocked();
+  }
 }
 
 void AccountManager::NotifySseSessionChangedLocked() {

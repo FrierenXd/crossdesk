@@ -3,6 +3,7 @@
 #include <SDL3/SDL_timer.h>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstring>
 #include <memory>
@@ -26,6 +27,77 @@
 #endif
 
 namespace crossdesk {
+
+namespace {
+
+std::string LowercaseTrim(const std::string& input) {
+  const auto first = input.find_first_not_of(" \t\r\n");
+  if (first == std::string::npos) return "";
+  const auto last = input.find_last_not_of(" \t\r\n");
+  std::string out = input.substr(first, last - first + 1);
+  for (char& ch : out) {
+    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  }
+  return out;
+}
+
+void ResolveAuthenticatedSignalEndpoint(const ConfigCenter& config,
+                                        const std::string& raw_host,
+                                        int raw_port,
+                                        std::string& out_address,
+                                        int& out_port) {
+  out_address = raw_host;
+  out_port = raw_port;
+  const std::string host = LowercaseTrim(raw_host);
+  if (host.find('/') != std::string::npos ||
+      host.find('?') != std::string::npos) {
+    return;
+  }
+  const bool is_builtin_relay =
+      (host == "uu.chengyifei.top" || host == "154.44.24.159");
+  const bool is_standard_port =
+      (raw_port == 9099 || raw_port == ConfigCenter::kBuiltinSignalGatewayPort);
+  if (!is_builtin_relay || !is_standard_port) {
+    return;
+  }
+  const std::string client_key = config.GetSignalClientKey();
+  if (client_key.empty()) {
+    return;
+  }
+  std::string endpoint = "uu.chengyifei.top";
+  endpoint += ConfigCenter::kBuiltinSignalGatewayPath;
+  endpoint += "?k=";
+  endpoint += client_key;
+  const std::string relay_token = config.GetSignalRelayToken();
+  if (!relay_token.empty()) {
+    endpoint += "&rt=";
+    endpoint += relay_token;
+  }
+  out_address = std::move(endpoint);
+  out_port = ConfigCenter::kBuiltinSignalGatewayPort;
+}
+
+}  // namespace
+
+void GuiRuntime::RefreshSignalEndpointParams() {
+  if (!config_center_) return;
+  const bool self_hosted = config_center_->IsSelfHosted();
+  const std::string raw_host = self_hosted
+                                   ? config_center_->GetSignalServerHost()
+                                   : config_center_->GetDefaultServerHost();
+  const int raw_port = self_hosted
+                           ? config_center_->GetSignalServerPort()
+                           : config_center_->GetDefaultSignalServerPort();
+  std::string resolved_address;
+  int resolved_port = raw_port;
+  ResolveAuthenticatedSignalEndpoint(*config_center_, raw_host, raw_port,
+                                     resolved_address, resolved_port);
+  std::memset(params_.signal_server_ip, 0, sizeof(params_.signal_server_ip));
+  std::strncpy((char *)params_.signal_server_ip, resolved_address.c_str(),
+               sizeof(params_.signal_server_ip) - 1);
+  params_.signal_server_ip[sizeof(params_.signal_server_ip) - 1] = '\0';
+  params_.signal_server_port = resolved_port;
+}
 
 GuiRuntime::GuiRuntime()
     : clipboard_(*this), devices_(*this), transfers_(*this), settings_(*this),
@@ -354,10 +426,17 @@ int GuiRuntime::CreateConnectionPeer() {
     signal_server_port_self_[0] = '\0';
   }
   // peer config
-  strncpy((char *)params_.signal_server_ip, signal_server_ip.c_str(),
+  std::string resolved_signal_address;
+  int resolved_signal_port = signal_server_port;
+  ResolveAuthenticatedSignalEndpoint(*config_center_, signal_server_ip,
+                                     signal_server_port,
+                                     resolved_signal_address,
+                                     resolved_signal_port);
+  std::memset(params_.signal_server_ip, 0, sizeof(params_.signal_server_ip));
+  strncpy((char *)params_.signal_server_ip, resolved_signal_address.c_str(),
           sizeof(params_.signal_server_ip) - 1);
   params_.signal_server_ip[sizeof(params_.signal_server_ip) - 1] = '\0';
-  params_.signal_server_port = signal_server_port;
+  params_.signal_server_port = resolved_signal_port;
   // MiniRTC selects the available hardware backend and falls back to software.
   params_.hardware_acceleration = true;
 #if defined(_WIN32) || (defined(__linux__) && !defined(__OHOS__)) || defined(__APPLE__)

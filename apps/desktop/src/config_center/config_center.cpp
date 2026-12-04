@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <cstdint>
 #include <filesystem>
@@ -239,6 +240,10 @@ int ConfigCenter::Load(LoadMode mode) {
   } else {
     signal_server_port_ = kBuiltinSelfHostedPort;
   }
+  const char* signal_relay_token_value =
+      ini_->GetValue(section_, "signal_relay_token", nullptr);
+  signal_relay_token_ =
+      signal_relay_token_value != nullptr ? signal_relay_token_value : "";
   enable_autostart_ =
       ini_->GetBoolValue(section_, "enable_autostart", enable_autostart_);
   enable_daemon_ = ini_->GetBoolValue(section_, "enable_daemon", enable_daemon_);
@@ -382,6 +387,7 @@ int ConfigCenter::Save() {
     ini_->SetLongValue(section_, "signal_server_port",
                       static_cast<long>(signal_server_port_));
   }
+  ini_->SetValue(section_, "signal_relay_token", signal_relay_token_.c_str());
 
   ini_->SetBoolValue(section_, "enable_autostart", enable_autostart_);
   ini_->SetBoolValue(section_, "enable_daemon", enable_daemon_);
@@ -425,6 +431,7 @@ std::string ConfigCenter::ExportSharedHostConfig() const {
   host.SetBoolValue(section_, "enable_self_hosted", enable_self_hosted_);
   host.SetValue(section_, "signal_server_host", signal_server_host_.c_str());
   host.SetLongValue(section_, "signal_server_port", signal_server_port_);
+  host.SetValue(section_, "signal_relay_token", signal_relay_token_.c_str());
   host.SetLongValue(section_, "turn_mode", static_cast<long>(turn_mode_));
   host.SetLongValue(section_, "direct_start_bitrate_bps", direct_start_bitrate_bps_);
   host.SetLongValue(section_, "relay_start_bitrate_bps", relay_start_bitrate_bps_);
@@ -454,6 +461,7 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
   const bool self_hosted = host.GetBoolValue(section_, "enable_self_hosted", false);
   const std::string server = host.GetValue(section_, "signal_server_host", "");
   const long port = host.GetLongValue(section_, "signal_server_port", 0);
+  const std::string relay_token = host.GetValue(section_, "signal_relay_token", "");
   const long turn = host.GetLongValue(section_, "turn_mode", static_cast<long>(turn_mode_));
   const bool realtime_rc = host.GetBoolValue(section_, "desktop_realtime_rate_control",
       host.GetBoolValue(section_, "nvenc_single_pass", desktop_realtime_rate_control_.load()));
@@ -474,6 +482,7 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
        MiniRtcParseSignalServerAddress(server.data(), server.size(), &address) != 0))) return -1;
   if (StoreValues({{"enable_self_hosted", self_hosted ? "true" : "false"},
                    {"signal_server_host", server}, {"signal_server_port", std::to_string(port)},
+                   {"signal_relay_token", relay_token},
                    {"turn_mode", std::to_string(turn)}, {"video_encode_format", std::to_string(static_cast<int>(*format))},
                    {"desktop_realtime_rate_control", realtime_rc ? "true" : "false"},
                    {"direct_start_bitrate_bps", std::to_string(direct_bps)},
@@ -488,6 +497,7 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
   enable_self_hosted_ = self_hosted;
   signal_server_host_ = server;
   signal_server_port_ = static_cast<int>(port);
+  signal_relay_token_ = relay_token;
   turn_mode_ = static_cast<TURN_MODE>(turn);
   direct_start_bitrate_bps_ = direct_bps;
   relay_start_bitrate_bps_ = relay_bps;
@@ -594,6 +604,13 @@ int ConfigCenter::SetServerEndpoint(const std::string& host, int port) {
 int ConfigCenter::SetServerPort(int port) {
   if (port < 1 || port > 65535 || StoreValues({{"signal_server_port", std::to_string(port)}}) != 0) return -1;
   signal_server_port_ = port;
+  return 0;
+}
+
+int ConfigCenter::SetSignalRelayToken(const std::string& token) {
+  if (token == signal_relay_token_) return 0;
+  if (StoreValues({{"signal_relay_token", token}}) != 0) return -1;
+  signal_relay_token_ = token;
   return 0;
 }
 
@@ -928,6 +945,18 @@ std::string ConfigCenter::GetDefaultServerHost() const {
 
 int ConfigCenter::GetDefaultSignalServerPort() const {
   return server_port_default_;
+}
+
+std::string ConfigCenter::GetSignalRelayToken() const {
+  return signal_relay_token_;
+}
+
+std::string ConfigCenter::GetSignalClientKey() const {
+  const char* env_key = std::getenv("CROSSDESK_SIGNAL_CLIENT_KEY");
+  if (env_key != nullptr && env_key[0] != '\0') {
+    return std::string(env_key);
+  }
+  return kBuiltinSignalClientKey;
 }
 
 bool ConfigCenter::IsSelfHosted() const { return enable_self_hosted_; }

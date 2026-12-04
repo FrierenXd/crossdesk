@@ -67,6 +67,7 @@ class ConfigCenter {
   int SetServerHost(const std::string& signal_server_host);
   int SetServerPort(int signal_server_port);
   int SetServerEndpoint(const std::string& address, int port);
+  int SetSignalRelayToken(const std::string& token);
   int SetSelfHosted(bool enable_self_hosted);
 #if defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   bool MigrateAutostart();
@@ -121,6 +122,8 @@ class ConfigCenter {
   int GetSignalServerPort() const;
   std::string GetDefaultServerHost() const;
   int GetDefaultSignalServerPort() const;
+  std::string GetSignalRelayToken() const;
+  std::string GetSignalClientKey() const;
   bool IsSelfHosted() const;
   bool IsEnableAutostart() const;
   bool IsEnableDaemon() const;
@@ -169,10 +172,18 @@ class ConfigCenter {
   // Self-hosted deployment defaults baked into the build.
   static constexpr const char* kBuiltinSelfHostedHost = "uu.chengyifei.top";
   static constexpr int kBuiltinSelfHostedPort = 9099;
+ public:
+  static constexpr const char* kBuiltinSignalClientKey =
+      "4296fb5bc5fb116bc7a4adf105c2ae5d";
+  static constexpr int kBuiltinSignalGatewayPort = 443;
+  static constexpr const char* kBuiltinSignalGatewayPath = "/signal";
+
+ private:
   std::string signal_server_host_ = kBuiltinSelfHostedHost;
   std::string signal_server_host_default_ = kBuiltinSelfHostedHost;
   int signal_server_port_ = kBuiltinSelfHostedPort;
   int server_port_default_ = kBuiltinSelfHostedPort;
+  std::string signal_relay_token_;
   bool enable_self_hosted_ = true;
   bool enable_autostart_ = false;
   bool enable_daemon_ = false;

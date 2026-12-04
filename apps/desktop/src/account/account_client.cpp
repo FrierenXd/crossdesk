@@ -271,6 +271,7 @@ ApiResult<AuthTokenPair> ParseAuthResponse(const RawHttpResponse& raw) {
     const auto j = nlohmann::json::parse(raw.body);
     out.value.access_token = j.value("access_token", "");
     out.value.refresh_token = j.value("refresh_token", "");
+    out.value.relay_token = j.value("relay_token", "");
     out.value.expires_in = j.value("expires_in", 0);
     if (j.contains("user")) {
       out.value.user = ParseUser(j["user"]);
@@ -366,11 +367,11 @@ VoidResult AccountClient::Logout(const std::string& api_base,
   return out;
 }
 
-ApiResult<UserInfo> AccountClient::GetMe(const std::string& api_base,
-                                         const std::string& access_token) {
+ApiResult<MeInfo> AccountClient::GetMe(const std::string& api_base,
+                                       const std::string& access_token) {
   const auto raw =
       SendJsonRequest(api_base, "GET", "/auth/me", access_token, nullptr);
-  ApiResult<UserInfo> out;
+  ApiResult<MeInfo> out;
   out.status_code = raw.status;
   if (!raw.transport_ok || raw.status < 200 || raw.status >= 300) {
     ExtractError(raw, out.status_code, out.error_code, out.error_message);
@@ -378,9 +379,10 @@ ApiResult<UserInfo> AccountClient::GetMe(const std::string& api_base,
   }
   try {
     const auto j = nlohmann::json::parse(raw.body);
+    out.value.relay_token = j.value("relay_token", "");
     if (j.contains("user")) {
-      out.value = ParseUser(j["user"]);
-      out.ok = !out.value.username.empty();
+      out.value.user = ParseUser(j["user"]);
+      out.ok = !out.value.user.username.empty();
     }
   } catch (const std::exception& e) {
     out.error_code = "parse_error";

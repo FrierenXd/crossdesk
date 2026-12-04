@@ -1418,10 +1418,19 @@ int GuiApplication::Run(bool login_launch) {
   }
   LOG_INFO("Slint backend: {}; {}", backend.backend, backend.diagnostic);
 #endif
-  InitializeModules();
-  update_checker_ = std::make_unique<UpdateChecker>(CROSSDESK_VERSION);
   account_manager_ = std::make_unique<account::AccountManager>();
   account_manager_->Start(path_manager_->GetConfigPath());
+  {
+    const auto initial_account = account_manager_->Snapshot();
+    const std::string initial_relay_token =
+        initial_account.logged_in ? initial_account.relay_token : std::string();
+    if (config_center_ &&
+        config_center_->GetSignalRelayToken() != initial_relay_token) {
+      config_center_->SetSignalRelayToken(initial_relay_token);
+    }
+  }
+  InitializeModules();
+  update_checker_ = std::make_unique<UpdateChecker>(CROSSDESK_VERSION);
 #if CROSSDESK_HAS_UPDATER
   updater_ = std::make_unique<updater::Controller>(path_manager_->GetCachePath());
 #endif
@@ -3930,8 +3939,9 @@ void GuiApplication::UpdateLocalization() {
 
 void GuiApplication::SyncAnnouncements() {
   if (signal_connected_) {
-    announcements_.Configure(params_.signal_server_ip,
-                             params_.signal_server_port, client_id_);
+    const auto [_, announcement_host, announcement_port] =
+        GetSignalServerSettings(*config_center_);
+    announcements_.Configure(announcement_host, announcement_port, client_id_);
   }
   const auto request = announcements_.TakePendingRequest();
   if (!request.is_null()) {
@@ -5372,6 +5382,18 @@ void GuiApplication::SyncAccountUi() {
   }
 
   const auto snap = account_manager_->Snapshot();
+  if (config_center_) {
+    const std::string desired_relay_token =
+        snap.logged_in ? snap.relay_token : std::string();
+    if (config_center_->GetSignalRelayToken() != desired_relay_token) {
+      config_center_->SetSignalRelayToken(desired_relay_token);
+      RefreshSignalEndpointParams();
+      PublishSharedIdentity(true);
+      if (!HasActiveSession() || !signal_connected_) {
+        CloseConnectionPeer();
+      }
+    }
+  }
   if (!ui_->account_api_url_initialized) {
     ui_->main->set_account_api_base_url(UiText(snap.api_base_url));
     ui_->account_api_url_initialized = true;

@@ -36,6 +36,7 @@ struct SessionData {
   std::string api_base_url = kDefaultAccountApiBase;
   std::string access_token;
   std::string refresh_token;
+  std::string relay_token;
   UserInfo user;
   bool auto_bind_local = true;
   std::string local_alias;
@@ -50,8 +51,14 @@ struct SessionData {
 struct AuthTokenPair {
   std::string access_token;
   std::string refresh_token;
+  std::string relay_token;
   int expires_in = 0;
   UserInfo user;
+};
+
+struct MeInfo {
+  UserInfo user;
+  std::string relay_token;
 };
 
 struct ConnectCredential {
