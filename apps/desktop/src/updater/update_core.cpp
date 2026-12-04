@@ -7,6 +7,7 @@
 #include <openssl/rand.h>
 
 #include <array>
+#include <exception>
 #include <fstream>
 #include <memory>
 #include <stdexcept>
@@ -22,6 +23,8 @@
 namespace crossdesk::updater {
 namespace {
 constexpr std::uint64_t kMaxPackageSize = 2ULL * 1024 * 1024 * 1024;
+constexpr const char* kAcceleratedDownloadPrefix =
+    "https://uu.chengyifei.top/downloads/";
 constexpr const char* kDownloadPrefix =
     "https://github.com/FrierenXd/crossdesk/releases/download/";
 constexpr const char* kReleasesFallbackUrl =
@@ -71,7 +74,8 @@ std::string ExpectedDownloadUrl(const std::string& platform, const std::string& 
   return std::string(kDownloadPrefix) + "v" + version + "/" + ExpectedFilename(platform, version);
 }
 
-bool IsTrustedGitHubHost(const std::string& host) {
+bool IsTrustedDownloadHost(const std::string& host) {
+  if (host == "uu.chengyifei.top") return true;
   if (host == "github.com") return true;
   constexpr const char* kGitHubSuffix = ".github.com";
   constexpr const char* kUserContentSuffix = ".githubusercontent.com";
@@ -80,6 +84,14 @@ bool IsTrustedGitHubHost(const std::string& host) {
     return host.size() > len && host.compare(host.size() - len, len, suffix) == 0;
   };
   return ends_with(kGitHubSuffix) || ends_with(kUserContentSuffix);
+}
+
+std::string AcceleratedDownloadUrl(const std::string& github_url) {
+  const std::size_t prefix_len = std::char_traits<char>::length(kDownloadPrefix);
+  if (github_url.rfind(kDownloadPrefix, 0) == 0 && github_url.size() > prefix_len) {
+    return std::string(kAcceleratedDownloadPrefix) + github_url.substr(prefix_len);
+  }
+  return {};
 }
 
 void SplitHttpsUrl(const std::string& url, std::string& origin, std::string& host,
@@ -91,7 +103,7 @@ void SplitHttpsUrl(const std::string& url, std::string& origin, std::string& hos
   if (path_pos == std::string::npos || path_pos == host_start)
     throw std::runtime_error("Invalid update URL");
   host = url.substr(host_start, path_pos - host_start);
-  if (!IsTrustedGitHubHost(host))
+  if (!IsTrustedDownloadHost(host))
     throw std::runtime_error("Untrusted update download host");
   origin = url.substr(0, path_pos);
   target = url.substr(path_pos);
@@ -221,12 +233,14 @@ void VerifyPackage(const fs::path& file, const Artifact& artifact) {
     throw std::runtime_error("Update package verification failed");
 }
 
-void DownloadPackage(const Artifact& artifact, const fs::path& destination,
-                     std::atomic<int>& progress, const std::atomic<bool>& cancel) {
+void DownloadPackageFromUrl(const std::string& initial_url, const Artifact& artifact,
+                            const fs::path& destination, std::atomic<int>& progress,
+                            const std::atomic<bool>& cancel) {
+  progress.store(0);
   std::ofstream file(destination, std::ios::binary | std::ios::trunc);
   if (!file) throw std::runtime_error("Cannot create update download");
   std::uint64_t received = 0;
-  std::string current_url = artifact.url;
+  std::string current_url = initial_url;
   int final_status = 0;
   for (int hop = 0; hop < 5; ++hop) {
     std::string origin;
@@ -280,6 +294,32 @@ void DownloadPackage(const Artifact& artifact, const fs::path& destination,
   if (final_status != 200 || !file || received != artifact.size || cancel.load())
     throw std::runtime_error(cancel.load() ? "Update cancelled" : "Update download failed");
   VerifyPackage(destination, artifact);
+}
+
+void DownloadPackage(const Artifact& artifact, const fs::path& destination,
+                     std::atomic<int>& progress, const std::atomic<bool>& cancel) {
+  std::vector<std::string> candidates;
+  if (const auto accelerated = AcceleratedDownloadUrl(artifact.url); !accelerated.empty()) {
+    candidates.push_back(accelerated);
+  }
+  candidates.push_back(artifact.url);
+
+  std::exception_ptr last_error;
+  for (std::size_t i = 0; i < candidates.size(); ++i) {
+    if (cancel.load()) throw std::runtime_error("Update cancelled");
+    try {
+      DownloadPackageFromUrl(candidates[i], artifact, destination, progress, cancel);
+      return;
+    } catch (const std::exception&) {
+      if (cancel.load()) throw;
+      last_error = std::current_exception();
+      if (i + 1 < candidates.size()) {
+        continue;
+      }
+    }
+  }
+  if (last_error) std::rethrow_exception(last_error);
+  throw std::runtime_error("Update download failed");
 }
 
 void CopyPackage(const fs::path& source, const fs::path& destination, const Artifact& artifact) {

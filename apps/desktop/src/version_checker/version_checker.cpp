@@ -25,17 +25,31 @@ namespace crossdesk {
 
 namespace {
 
+constexpr const char* kAcceleratedVersionManifestUrl =
+    "https://uu.chengyifei.top/downloads/latest/version.json";
 constexpr const char* kVersionManifestUrl =
     "https://github.com/FrierenXd/crossdesk/releases/latest/download/version.json";
+constexpr const char* kGitHubDownloadPrefix =
+    "https://github.com/FrierenXd/crossdesk/releases/download/";
+constexpr const char* kAcceleratedDownloadPrefix =
+    "https://uu.chengyifei.top/downloads/";
 constexpr const char* kReleasesFallbackUrl =
     "https://github.com/FrierenXd/crossdesk/releases";
 
-void LogHttpError(const httplib::Result& result) {
-  LOG_WARN("Failed to fetch version.json: error={}, message={}",
-           static_cast<int>(result.error()), httplib::to_string(result.error()));
+std::string ToAcceleratedDownloadUrl(const std::string& url) {
+  const std::size_t prefix_len = std::char_traits<char>::length(kGitHubDownloadPrefix);
+  if (url.rfind(kGitHubDownloadPrefix, 0) == 0 && url.size() > prefix_len) {
+    return std::string(kAcceleratedDownloadPrefix) + url.substr(prefix_len);
+  }
+  return url;
+}
+
+void LogHttpError(const char* source, const httplib::Result& result) {
+  LOG_WARN("Failed to fetch version.json from {}: error={}, message={}",
+           source, static_cast<int>(result.error()), httplib::to_string(result.error()));
 #ifdef CPPHTTPLIB_OPENSSL_SUPPORT
-  LOG_WARN("version.json SSL error={}, OpenSSL error={}", result.ssl_error(),
-           result.ssl_openssl_error());
+  LOG_WARN("version.json ({}) SSL error={}, OpenSSL error={}", source,
+           result.ssl_error(), result.ssl_openssl_error());
 #endif
 }
 
@@ -130,8 +144,9 @@ bool IsRedirectStatus(int status) {
   return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
 }
 
-std::optional<httplib::Result> FetchVersionManifest() {
-  std::string current_url = kVersionManifestUrl;
+std::optional<httplib::Result> FetchVersionManifestFromUrl(
+    const std::string& initial_url) {
+  std::string current_url = initial_url;
   for (int hop = 0; hop < 5; ++hop) {
     std::string origin;
     std::string path;
@@ -171,68 +186,83 @@ std::optional<httplib::Result> FetchVersionManifest() {
 }  // namespace
 
 std::optional<VersionInfo> CheckUpdate() {
-  auto maybe_res = FetchVersionManifest();
-  if (!maybe_res) {
-    return std::nullopt;
-  }
-  auto& res = *maybe_res;
-  if (res) {
-    if (res->status == 200) {
-      try {
-        const auto manifest = nlohmann::json::parse(res->body);
-        auto info = ParseVersionInfo(manifest);
-        if (info) {
+  struct ManifestCandidate {
+    const char* name;
+    const char* url;
+    bool accelerated;
+  };
+  constexpr ManifestCandidate kCandidates[] = {
+      {"portal-mirror", kAcceleratedVersionManifestUrl, true},
+      {"github-direct", kVersionManifestUrl, false},
+  };
+
+  for (const auto& candidate : kCandidates) {
+    auto maybe_res = FetchVersionManifestFromUrl(candidate.url);
+    if (!maybe_res) {
+      continue;
+    }
+    auto& res = *maybe_res;
+    if (!res) {
+      LogHttpError(candidate.name, res);
+      continue;
+    }
+    if (res->status != 200) {
+      LOG_WARN("Failed to fetch version.json from {}: HTTP status={}",
+               candidate.name, res->status);
+      continue;
+    }
+    try {
+      const auto manifest = nlohmann::json::parse(res->body);
+      auto info = ParseVersionInfo(manifest);
+      if (!info) {
+        LOG_WARN("version.json from {} does not contain a valid version",
+                 candidate.name);
+        continue;
+      }
 #if defined(__OHOS__)
-          // A Linux package cannot be installed by Harmony's package manager.
-          // Until the manifest has a Harmony artifact, use the release website.
-          info->download_url = kReleasesFallbackUrl;
+      // A Linux package cannot be installed by Harmony's package manager.
+      // Until the manifest has a Harmony artifact, use the release website.
+      info->download_url = kReleasesFallbackUrl;
 #elif defined(__linux__)
-          std::string architecture;
+      std::string architecture;
 #if defined(__x86_64__)
-          architecture = "amd64";
+      architecture = "amd64";
 #elif defined(__aarch64__)
-          architecture = "arm64";
+      architecture = "arm64";
 #endif
-          std::error_code error;
-          const auto executable = std::filesystem::read_symlink("/proc/self/exe", error);
-          info->download_url = LinuxUpdateDownloadUrl(
-              manifest, *info, architecture,
-              error ? std::filesystem::path{} : executable.parent_path());
+      std::error_code error;
+      const auto executable = std::filesystem::read_symlink("/proc/self/exe", error);
+      info->download_url = LinuxUpdateDownloadUrl(
+          manifest, *info, architecture,
+          error ? std::filesystem::path{} : executable.parent_path());
 #endif
 #ifndef __OHOS__
-          const auto platform = updater::PlatformKey(updater::ExecutablePath(),
+      const auto platform = updater::PlatformKey(updater::ExecutablePath(),
 #if CROSSDESK_PORTABLE
-                                                     true
+                                                 true
 #else
-                                                     false
+                                                 false
 #endif
-          );
+      );
 #if !defined(__linux__)
-          info->download_url = updater::DownloadUrl(manifest.dump(), platform, info->version);
+      info->download_url = updater::DownloadUrl(manifest.dump(), platform, info->version);
 #endif
 #if !CROSSDESK_PORTABLE
-          if (updater::DownloadUrl(manifest.dump(), platform, info->version) != kReleasesFallbackUrl)
-            info->update_envelope = updater::SignedDownload(manifest.dump(), platform);
+      if (updater::DownloadUrl(manifest.dump(), platform, info->version) != kReleasesFallbackUrl)
+        info->update_envelope = updater::SignedDownload(manifest.dump(), platform);
 #endif
 #endif
-          LOG_INFO("Fetched version.json: latest_version={}, releaseDate={}, patch={}",
-                   info->version, info->release_date, info->patch);
-        } else {
-          LOG_WARN("version.json does not contain a valid version");
-        }
-        return info;
-      } catch (const std::exception& e) {
-        LOG_WARN("Failed to parse version.json: {}", e.what());
-        return std::nullopt;
+      if (candidate.accelerated) {
+        info->download_url = ToAcceleratedDownloadUrl(info->download_url);
       }
-    } else {
-      LOG_WARN("Failed to fetch version.json: HTTP status={}", res->status);
-      return std::nullopt;
+      LOG_INFO("Fetched version.json via {}: latest_version={}, releaseDate={}, patch={}",
+               candidate.name, info->version, info->release_date, info->patch);
+      return info;
+    } catch (const std::exception& e) {
+      LOG_WARN("Failed to parse version.json from {}: {}", candidate.name, e.what());
     }
-  } else {
-    LogHttpError(res);
-    return std::nullopt;
   }
+  return std::nullopt;
 }
 
 }  // namespace crossdesk

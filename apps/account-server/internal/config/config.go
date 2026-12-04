@@ -21,7 +21,9 @@ type Config struct {
 	BootstrapPassword  string
 	TrustProxy         bool
 	ReleaseManifestURL string
+	ReleaseDownloadBaseURL string
 	ReleasePageURL     string
+	PublicBaseURL      string
 	WebClientURL       string
 	SignalClientKeys   []string
 	SignalUpstreamAddr string
@@ -41,7 +43,9 @@ func Load() (*Config, error) {
 		BootstrapPassword:  strings.TrimSpace(os.Getenv("ADMIN_PASSWORD")),
 		TrustProxy:         envBoolOrDefault("TRUST_PROXY", true),
 		ReleaseManifestURL: envOrDefault("RELEASE_MANIFEST_URL", "https://github.com/FrierenXd/crossdesk/releases/latest/download/version.json"),
+		ReleaseDownloadBaseURL: envOrDefault("RELEASE_DOWNLOAD_BASE_URL", "https://github.com/FrierenXd/crossdesk/releases/download"),
 		ReleasePageURL:     envOrDefault("RELEASE_PAGE_URL", "https://github.com/FrierenXd/crossdesk/releases/latest"),
+		PublicBaseURL:      envOrDefault("PUBLIC_BASE_URL", "https://uu.chengyifei.top"),
 		WebClientURL:       envOrDefault("WEB_CLIENT_URL", "https://uu.chengyifei.top:8443"),
 		SignalClientKeys:   parseCSVEnv("SIGNAL_CLIENT_KEYS"),
 		SignalUpstreamAddr: envOrDefault("SIGNAL_UPSTREAM_ADDR", "host.docker.internal:9099"),

@@ -167,6 +167,21 @@ server {
     proxy_send_timeout 86400s;
   }
 
+  location ^~ /downloads/ {
+    proxy_pass $crossdesk_account_upstream;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_buffering off;
+    proxy_request_buffering off;
+    proxy_cache off;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+  }
+
   location ^~ /account/ {
     rewrite ^/account/(.*)$ /$1 break;
     proxy_pass $crossdesk_account_upstream;

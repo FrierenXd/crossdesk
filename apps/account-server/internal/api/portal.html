@@ -1529,23 +1529,23 @@
 
       if (envInfo.os === 'windows') {
         primary = dls['windows-x64'];
-        primaryText = '立即下载 Windows 安装版 (.exe)';
+        primaryText = '高速下载 Windows 安装版 (.exe)';
         secondary = dls['windows-x64-portable'];
         secondaryText = '便携版 (.zip)';
       } else if (envInfo.os === 'macos') {
         primary = dls['macos-arm64'];
-        primaryText = '立即下载 macOS 安装包 (.pkg)';
+        primaryText = '高速下载 macOS 安装包 (.pkg)';
         secondary = { url: webUrl };
         secondaryText = '网页版直连 ↗';
       } else if (envInfo.os === 'linux') {
         if (envInfo.linuxPkg === 'rpm' && dls['linux-amd64-rpm']) {
           primary = dls['linux-amd64-rpm'];
-          primaryText = '立即下载 Linux RPM (.rpm)';
+          primaryText = '高速下载 Linux RPM (.rpm)';
           secondary = dls['linux-amd64'];
           secondaryText = 'Debian/Ubuntu (.deb)';
         } else {
           primary = dls['linux-amd64'];
-          primaryText = '立即下载 Linux DEB (.deb)';
+          primaryText = '高速下载 Linux DEB (.deb)';
           secondary = dls['linux-amd64-rpm'];
           secondaryText = 'RHEL/Fedora (.rpm)';
         }
@@ -1599,6 +1599,7 @@
           return `<div class="pkg-item"><div class="pkg-top"><span class="pkg-label">${escapeHtml(spec.label)}</span><span class="pkg-size">暂未发布</span></div></div>`;
         }
         const shaShort = item.sha256 ? item.sha256.slice(0, 12) + '…' : '';
+        const hasDirectFallback = item.direct_url && item.direct_url !== item.url;
         return `
           <div class="pkg-item ${spec.primary ? 'primary-pkg' : ''}">
             <div class="pkg-top">
@@ -1608,7 +1609,8 @@
             <div style="font-size:12px;color:var(--text-secondary);">${escapeHtml(spec.desc)}</div>
             <div class="pkg-file" title="${escapeHtml(item.filename)}">${escapeHtml(item.filename)}</div>
             <div class="pkg-actions">
-              <a class="btn ${spec.primary ? 'btn-primary' : 'btn-ghost'} btn-sm" href="${escapeHtml(item.url)}">下载</a>
+              <a class="btn ${spec.primary ? 'btn-primary' : 'btn-ghost'} btn-sm" href="${escapeHtml(item.url)}">官网加速下载</a>
+              ${hasDirectFallback ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(item.direct_url)}" target="_blank" rel="noopener">GitHub 直连</a>` : ''}
               ${item.sha256 ? `<button class="btn btn-ghost btn-sm btn-sha" onclick="copyText('${escapeHtml(item.sha256)}', '已复制 ${escapeHtml(spec.label)} SHA256')" title="SHA256: ${escapeHtml(item.sha256)}">SHA256 ${shaShort}</button>` : ''}
             </div>
           </div>`;

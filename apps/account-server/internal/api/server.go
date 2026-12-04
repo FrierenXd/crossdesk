@@ -78,6 +78,8 @@ func (s *Server) registerRoutes() {
 
 	s.mux.HandleFunc("GET /api/v1/health", s.handleHealth)
 	s.mux.HandleFunc("GET /api/v1/releases/latest", s.handleLatestRelease)
+	s.mux.HandleFunc("GET /downloads/latest/version.json", s.handleDownloadManifest)
+	s.mux.HandleFunc("GET /downloads/{tag}/{filename}", s.handleDownloadProxy)
 	s.mux.HandleFunc("GET /api/v1/events", s.handleEvents)
 	s.mux.HandleFunc("GET /signal", s.handleSignalGateway)
 

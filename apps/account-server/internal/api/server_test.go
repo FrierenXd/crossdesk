@@ -461,3 +461,124 @@ func TestRealtimeSSEPushOnHeartbeatAndOffline(t *testing.T) {
 		t.Fatalf("expected immediate offline SSE push, got %+v", offEvt)
 	}
 }
+
+func TestReleaseDownloadAccelerationProxy(t *testing.T) {
+	const binaryPayload = "CROSSDESK-FAKE-INSTALLER-PAYLOAD-0123456789"
+	var rawManifest string
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/releases/latest/download/version.json":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(rawManifest))
+		case "/releases/download/v1.7.8-32/crossdesk-win-x64-v1.7.8-32.exe":
+			http.Redirect(w, r, "/cdn/crossdesk-win-x64-v1.7.8-32.exe", http.StatusFound)
+		case "/cdn/crossdesk-win-x64-v1.7.8-32.exe":
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("Accept-Ranges", "bytes")
+			if r.Header.Get("Range") == "bytes=0-8" {
+				w.Header().Set("Content-Range", "bytes 0-8/43")
+				w.WriteHeader(http.StatusPartialContent)
+				_, _ = w.Write([]byte(binaryPayload[:9]))
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			if r.Method != http.MethodHead {
+				_, _ = w.Write([]byte(binaryPayload))
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer upstream.Close()
+
+	rawManifest = `{
+		"latest_version": "1.7.8-32",
+		"version": "1.7.8-32",
+		"releaseDate": "2026-12-04",
+		"releaseNotes": "Proxy test",
+		"downloads": {
+			"windows-x64": {
+				"url": "https://github.com/FrierenXd/crossdesk/releases/download/v1.7.8-32/crossdesk-win-x64-v1.7.8-32.exe",
+				"filename": "crossdesk-win-x64-v1.7.8-32.exe",
+				"version": "1.7.8-32",
+				"releaseDate": "2026-12-04",
+				"size": 43,
+				"sha256": "deadbeef",
+				"update": {
+					"payload": "{\"signed\":true}",
+					"signature": "abcd"
+				}
+			}
+		}
+	}`
+
+	tmp := t.TempDir()
+	st, err := store.Open(filepath.Join(tmp, "test.db"))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	cm := crypto.NewManager("test-secret-key-at-least-32-chars-long")
+	cfg := &config.Config{
+		AccessTokenTTL:         time.Hour,
+		RefreshTokenTTL:        24 * time.Hour,
+		TrustProxy:             true,
+		ReleaseManifestURL:     upstream.URL + "/releases/latest/download/version.json",
+		ReleaseDownloadBaseURL: upstream.URL + "/releases/download",
+		PublicBaseURL:          "https://uu.chengyifei.top",
+	}
+	srv := api.NewServer(cfg, st, cm)
+	h := srv.Handler()
+
+	// 1. /api/v1/releases/latest returns accelerated url + direct_url fallback
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/v1/releases/latest", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for latest release, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var summary api.ReleaseSummary
+	if err := json.Unmarshal(rec.Body.Bytes(), &summary); err != nil {
+		t.Fatalf("decode summary: %v", err)
+	}
+	win := summary.Downloads["windows-x64"]
+	wantAccel := "https://uu.chengyifei.top/downloads/v1.7.8-32/crossdesk-win-x64-v1.7.8-32.exe"
+	wantDirect := "https://github.com/FrierenXd/crossdesk/releases/download/v1.7.8-32/crossdesk-win-x64-v1.7.8-32.exe"
+	if win.URL != wantAccel || win.DirectURL != wantDirect {
+		t.Fatalf("unexpected download urls: url=%q direct=%q", win.URL, win.DirectURL)
+	}
+
+	// 2. /downloads/latest/version.json returns exact raw bytes (preserving Ed25519 signed payload)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/downloads/latest/version.json", nil))
+	if rec.Code != http.StatusOK || rec.Body.String() != rawManifest {
+		t.Fatalf("expected raw version.json bytes, got code=%d body=%q", rec.Code, rec.Body.String())
+	}
+
+	// 3. /downloads/{tag}/{filename} follows redirect & streams full payload
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/downloads/v1.7.8-32/crossdesk-win-x64-v1.7.8-32.exe", nil))
+	if rec.Code != http.StatusOK || rec.Body.String() != binaryPayload {
+		t.Fatalf("expected proxied binary payload, got code=%d body=%q", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Header().Get("Content-Disposition"), "crossdesk-win-x64-v1.7.8-32.exe") {
+		t.Fatalf("missing Content-Disposition header: %q", rec.Header().Get("Content-Disposition"))
+	}
+
+	// 4. Range requests are forwarded across redirects
+	rangeReq := httptest.NewRequest("GET", "/downloads/v1.7.8-32/crossdesk-win-x64-v1.7.8-32.exe", nil)
+	rangeReq.Header.Set("Range", "bytes=0-8")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, rangeReq)
+	if rec.Code != http.StatusPartialContent || rec.Body.String() != "CROSSDESK" {
+		t.Fatalf("expected 206 partial content, got code=%d body=%q", rec.Code, rec.Body.String())
+	}
+
+	// 5. Reject non-crossdesk / disallowed files to prevent open-proxy abuse
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "/downloads/v1.7.8-32/evil.sh", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for disallowed filename, got %d", rec.Code)
+	}
+}
