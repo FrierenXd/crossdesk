@@ -16,9 +16,9 @@ EXTRA_RECOMMENDATION="${4:-}"
 
 PKG_NAME="crossdesk"
 VIRTUAL_PACKAGE_NAME="crossdesk-virtual-desktop-xfce"
-APP_NAME="CrossDesk"
-MAINTAINER="Junkun Di <junkun.di@hotmail.com>"
-DESCRIPTION="A simple cross-platform remote desktop client."
+APP_NAME="ufreedesk"
+MAINTAINER="ufreedesk <support@uu.chengyifei.top>"
+DESCRIPTION="ufreedesk fast, private cross-platform remote desktop client."
 ALSA_RUNTIME_DEP="libasound2 | libasound2t64"
 PORTAL_RUNTIME_RECOMMENDS="xdg-desktop-portal, xdg-desktop-portal-gtk | xdg-desktop-portal-kde | xdg-desktop-portal-wlr"
 TRAY_RUNTIME_RECOMMENDS="libayatana-appindicator3-1 | libappindicator3-1"
@@ -186,7 +186,7 @@ cat > "$DESKTOP_DIR/$PKG_NAME-remote-control.desktop" <<EOF
 [Desktop Entry]
 Version=1.0
 Name=$APP_NAME Remote Control
-Comment=Active CrossDesk remote control sessions
+Comment=Active ufreedesk remote control sessions
 Exec=/usr/bin/$PKG_NAME
 Icon=$PKG_NAME
 StartupWMClass=$PKG_NAME-remote-control

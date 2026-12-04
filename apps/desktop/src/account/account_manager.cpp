@@ -213,7 +213,7 @@ void AccountManager::RequestLogin(const std::string& username,
     std::string label;
     {
       std::lock_guard lock(mutex_);
-      label = local_hostname_.empty() ? "CrossDesk-Desktop" : local_hostname_;
+      label = local_hostname_.empty() ? "ufreedesk" : local_hostname_;
     }
     const auto res = AccountClient::Login(base, user, password, label);
     if (!res.ok) {
@@ -272,7 +272,7 @@ void AccountManager::RequestRegister(const std::string& username,
     std::string label;
     {
       std::lock_guard lock(mutex_);
-      label = local_hostname_.empty() ? "CrossDesk-Desktop" : local_hostname_;
+      label = local_hostname_.empty() ? "ufreedesk" : local_hostname_;
     }
     const auto res = AccountClient::RegisterWithInvite(
         base, user, password, disp, inv, label);
@@ -680,7 +680,7 @@ bool AccountManager::TryRefreshSession(std::unique_lock<std::mutex>& lock) {
   const std::string api_base = session_.api_base_url;
   const std::string refresh_token = session_.refresh_token;
   const std::string label =
-      local_hostname_.empty() ? "CrossDesk-Desktop" : local_hostname_;
+      local_hostname_.empty() ? "ufreedesk" : local_hostname_;
   lock.unlock();
   const auto res = AccountClient::Refresh(api_base, refresh_token, label);
   lock.lock();

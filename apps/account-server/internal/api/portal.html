@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CrossDesk 远程控制 · 高速私密跨平台远控</title>
-  <meta name="description" content="CrossDesk 团队私有远程桌面官网，支持 Windows、macOS、Linux 全平台客户端自动识别下载、账号云端同步、免密直连与隐私黑屏保护。" />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%232563EB'/%3E%3Cstop offset='1' stop-color='%231D4ED8'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Crect x='13' y='16' width='38' height='25' rx='5' fill='none' stroke='%23fff' stroke-width='4'/%3E%3Cpath d='M24 48h16M32 41v7' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='28.5' r='4.5' fill='%2393C5FD'/%3E%3C/svg%3E" />
+  <title>ufreedesk · 高速私密跨平台远程桌面</title>
+  <meta name="description" content="ufreedesk 私有远程桌面官网，支持 Windows、macOS、Linux 全平台客户端自动识别下载、账号云端同步、免密直连与隐私黑屏保护。" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%231D4ED8'/%3E%3Cstop offset='0.52' stop-color='%232563EB'/%3E%3Cstop offset='1' stop-color='%2306B6D4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M20 17v18.5a12 12 0 0 0 24 0V28' fill='none' stroke='%23fff' stroke-width='9' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='44' cy='16.5' r='5.4' fill='%23BAF3FF'/%3E%3Ccircle cx='44' cy='16.5' r='3' fill='%23fff'/%3E%3C/svg%3E" />
   <style>
     :root {
       --bg: #f6f8fc;
@@ -81,10 +81,10 @@
       width: 34px;
       height: 34px;
       border-radius: 10px;
-      background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+      background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 52%, #06b6d4 100%);
       display: grid;
       place-items: center;
-      box-shadow: 0 6px 14px rgba(37, 99, 235, 0.28);
+      box-shadow: 0 6px 14px rgba(6, 182, 212, 0.24);
       flex-shrink: 0;
     }
     .brand-tag {
@@ -893,14 +893,14 @@
     <div class="nav">
       <a href="#top" class="brand">
         <span class="brand-icon" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="2.5" y="4" width="19" height="13" rx="2.5"></rect>
-            <path d="M8 21h8M12 17v4"></path>
-            <circle cx="12" cy="10.5" r="2.2" fill="#93c5fd" stroke="none"></circle>
+          <svg width="22" height="22" viewBox="0 0 64 64" fill="none">
+            <path d="M20 17v18.5a12 12 0 0 0 24 0V28" stroke="#fff" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"></path>
+            <circle cx="44" cy="16.5" r="5.5" fill="#baf3ff"></circle>
+            <circle cx="44" cy="16.5" r="3" fill="#fff"></circle>
           </svg>
         </span>
-        <span>CrossDesk</span>
-        <span class="brand-tag">私有远控</span>
+        <span>ufreedesk</span>
+        <span class="brand-tag">Remote</span>
       </a>
 
       <nav class="nav-links" aria-label="主导航">
@@ -1016,11 +1016,10 @@
       <div class="section-head">
         <div>
           <h2 class="section-title">全平台最新版本下载</h2>
-          <p class="section-sub">自动同步 GitHub Releases 最新构建，支持客户端内一键升级与自动重连。</p>
+          <p class="section-sub">自动同步官方最新构建，支持客户端内一键升级与自动重连。</p>
         </div>
         <div style="display:flex;gap:10px;align-items:center;">
           <button class="btn btn-ghost btn-sm" id="refresh-release-btn" onclick="loadReleases(true)">刷新版本</button>
-          <a id="github-release-link" class="btn btn-soft btn-sm" href="https://github.com/FrierenXd/crossdesk/releases/latest" target="_blank" rel="noopener">GitHub Releases ↗</a>
         </div>
       </div>
 
@@ -1198,12 +1197,11 @@
   <!-- Footer -->
   <footer>
     <div class="container foot-inner">
-      <div>CrossDesk 私有远程桌面 · <strong>uu.chengyifei.top</strong></div>
+      <div>ufreedesk · © 2026 ufreedesk · <strong>uu.chengyifei.top</strong></div>
       <div class="foot-links">
         <a href="#downloads">下载客户端</a>
         <a id="foot-web-client" href="https://uu.chengyifei.top:8443" target="_blank" rel="noopener">网页版远控</a>
         <a href="/admin">管理员控制台</a>
-        <a id="foot-github" href="https://github.com/FrierenXd/crossdesk/releases" target="_blank" rel="noopener">GitHub Releases</a>
       </div>
     </div>
   </footer>
@@ -1212,7 +1210,7 @@
   <div class="modal-backdrop" id="auth-modal" onclick="backdropClose(event, 'auth-modal')">
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
       <button class="modal-close" onclick="closeModal('auth-modal')" aria-label="关闭">×</button>
-      <h3 id="auth-modal-title" style="font-size:19px;font-weight:800;margin-bottom:14px;">CrossDesk 账号</h3>
+      <h3 id="auth-modal-title" style="font-size:19px;font-weight:800;margin-bottom:14px;">ufreedesk 账号</h3>
       <div class="auth-tabs">
         <button class="auth-tab active" id="tab-login" onclick="switchAuthTab('login')">账号登录</button>
         <button class="auth-tab" id="tab-register" onclick="switchAuthTab('register')">邀请码注册</button>
@@ -1476,7 +1474,7 @@
         renderDownloads();
         if (force) showToast('已同步最新版本 v' + (releaseData.latest_version || ''));
       } catch (err) {
-        document.getElementById('env-badge-text').textContent = `已识别当前系统：${envInfo.label}（版本信息拉取失败，可前往 GitHub Releases）`;
+        document.getElementById('env-badge-text').textContent = `已识别当前系统：${envInfo.label}（版本信息拉取失败，请点击刷新重试）`;
         if (force) showToast('拉取版本失败，请稍后重试');
       } finally {
         btn.disabled = false;
@@ -1512,11 +1510,9 @@
       const ver = releaseData.latest_version || releaseData.version || '--';
       const rDate = releaseData.release_date || '--';
       const webUrl = releaseData.web_client_url || 'https://uu.chengyifei.top:8443';
-      const ghUrl = releaseData.release_url || 'https://github.com/FrierenXd/crossdesk/releases/latest';
 
       document.getElementById('hero-version').textContent = 'v' + ver;
       document.getElementById('hero-date').textContent = rDate;
-      document.getElementById('github-release-link').href = ghUrl;
       document.getElementById('nav-web-client').href = webUrl;
       document.getElementById('foot-web-client').href = webUrl;
       document.getElementById('notes-title').textContent = `v${ver} 更新日志 (${rDate})`;
@@ -1559,7 +1555,7 @@
       badge.textContent = `已自动识别当前系统：${envInfo.label} · 最新 v${ver}`;
       primaryIcon.innerHTML = SVG_DOWNLOAD;
       primaryLabel.textContent = primaryText;
-      primaryBtn.href = (primary && primary.url) || ghUrl;
+      primaryBtn.href = (primary && primary.url) || '#downloads';
       primaryBtn.target = envInfo.os === 'mobile' ? '_blank' : '_self';
 
       if (secondary && secondary.url) {
@@ -1607,10 +1603,10 @@
               <span class="pkg-size">${formatSize(item.size)}</span>
             </div>
             <div style="font-size:12px;color:var(--text-secondary);">${escapeHtml(spec.desc)}</div>
-            <div class="pkg-file" title="${escapeHtml(item.filename)}">${escapeHtml(item.filename)}</div>
+            <div class="pkg-file">v${escapeHtml(item.version || (releaseData && releaseData.latest_version) || '')} · 官方签名校验</div>
             <div class="pkg-actions">
               <a class="btn ${spec.primary ? 'btn-primary' : 'btn-ghost'} btn-sm" href="${escapeHtml(item.url)}">官网加速下载</a>
-              ${hasDirectFallback ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(item.direct_url)}" target="_blank" rel="noopener">GitHub 直连</a>` : ''}
+              ${hasDirectFallback ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(item.direct_url)}" target="_blank" rel="noopener">备用线路</a>` : ''}
               ${item.sha256 ? `<button class="btn btn-ghost btn-sm btn-sha" onclick="copyText('${escapeHtml(item.sha256)}', '已复制 ${escapeHtml(spec.label)} SHA256')" title="SHA256: ${escapeHtml(item.sha256)}">SHA256 ${shaShort}</button>` : ''}
             </div>
           </div>`;

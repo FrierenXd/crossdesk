@@ -1,13 +1,13 @@
 {
   "zh-CN": [
-    "macOS 安装包升级为固定代码签名证书，跨版本更新后将稳定保留屏幕录制与辅助功能系统权限，不再反复失效。",
-    "优化 macOS 权限弹窗逻辑，不再因可选虚拟麦克风状态在启动或更新后强行弹出系统权限配置窗口。",
-    "（提示：从旧版首次升级到此固定签名版本后，在系统设置中最后重新勾选一次权限即可，后续更新将自动沿用。）"
+    "全新品牌升级为 ufreedesk，统一更换全平台应用图标、窗口与托盘标题、隐私屏与官网视觉标识。",
+    "优化 Windows Server TLS 证书链验证，解决部分 Windows Server 系统登录报 SSL 校验失败的问题。",
+    "应用内更新与安装包下载默认启用官网加速通道，自动回退保障更新稳定性。"
   ],
   "en-US": [
-    "Switched macOS packages to a persistent code signing identity so Screen Recording and Accessibility permissions survive future updates.",
-    "Stopped optional virtual microphone driver state from auto-opening the macOS permissions dialog on launch or after updates.",
-    "Note: Re-grant permissions once after upgrading from an older ad-hoc signed build; subsequent updates will retain them."
+    "Rebranded to ufreedesk with unified app icons, window/tray titles, privacy curtain branding, and portal identity.",
+    "Improved Windows Server TLS certificate chain verification for reliable account login and updates.",
+    "Enabled accelerated portal download endpoints with automatic fallback for in-app updates."
   ],
   "zh-Hant": [
     "macOS 安裝包升級為固定程式碼簽章憑證，跨版本更新後將穩定保留螢幕錄製與輔助使用權限。",

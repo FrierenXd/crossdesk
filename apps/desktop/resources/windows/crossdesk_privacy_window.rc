@@ -6,7 +6,7 @@
 
 IDI_CROSSDESK_LOGO ICON "crossdesk.ico"
 
-#define CROSSDESK_FILE_DESCRIPTION "CrossDesk Privacy Window"
+#define CROSSDESK_FILE_DESCRIPTION "ufreedesk Privacy Window"
 #define CROSSDESK_ORIGINAL_FILENAME "crossdesk_privacy_window.dll"
 #define CROSSDESK_FILE_TYPE VFT_DLL
 

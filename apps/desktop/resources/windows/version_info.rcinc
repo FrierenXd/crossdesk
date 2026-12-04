@@ -9,7 +9,7 @@
 #endif
 
 #ifndef CROSSDESK_FILE_DESCRIPTION
-#define CROSSDESK_FILE_DESCRIPTION "CrossDesk"
+#define CROSSDESK_FILE_DESCRIPTION "ufreedesk"
 #endif
 
 #ifndef CROSSDESK_ORIGINAL_FILENAME
@@ -37,13 +37,13 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "CompanyName", "CrossDesk\0"
+            VALUE "CompanyName", "ufreedesk\0"
             VALUE "FileDescription", CROSSDESK_FILE_DESCRIPTION "\0"
             VALUE "FileVersion", CROSSDESK_VERSION_STRING "\0"
             VALUE "InternalName", CROSSDESK_ORIGINAL_FILENAME "\0"
-            VALUE "LegalCopyright", "Copyright (C) CrossDesk contributors\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 ufreedesk\0"
             VALUE "OriginalFilename", CROSSDESK_ORIGINAL_FILENAME "\0"
-            VALUE "ProductName", "CrossDesk\0"
+            VALUE "ProductName", "ufreedesk\0"
             VALUE "ProductVersion", CROSSDESK_VERSION_STRING "\0"
         END
     END

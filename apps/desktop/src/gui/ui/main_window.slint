@@ -171,8 +171,8 @@ export global UiStrings {
     in-out property <string> server-host: "Server host";
     in-out property <string> server-port: "Signal port";
     in-out property <string> version: "Version";
-    in-out property <string> copyright: "© 2026 by JUNKUN DI. All rights reserved.";
-    in-out property <string> license: "Licensed under GNU GPL v3.";
+    in-out property <string> copyright: "© 2026 ufreedesk. All rights reserved.";
+    in-out property <string> license: "Fast, private cross-platform remote desktop.";
     in-out property <string> signal-connected: "Signal server connected";
     in-out property <string> host-online;
     in-out property <string> host-offline;
@@ -222,13 +222,13 @@ export global UiStrings {
     in-out property <string> wayland-recommendation-title;
     in-out property <string> wayland-recommendation-message;
     in-out property <string> wayland-notice-acknowledge: "Got it";
-    in-out property <string> service-setup-title: "Install CrossDesk Service";
+    in-out property <string> service-setup-title: "Install ufreedesk Service";
     in-out property <string> service-setup-message: "Administrator permission is required to control this device while it is locked.";
     in-out property <string> service-settings-label: "Lock-screen control service";
     in-out property <string> install-service: "Install";
     in-out property <string> service-installed: "Installed";
     in-out property <string> repair-service: "Repair";
-    in-out property <string> service-repair-title: "Repair CrossDesk Service";
+    in-out property <string> service-repair-title: "Repair ufreedesk Service";
     in-out property <string> service-repair-message;
     in-out property <string> do-not-remind: "Do not remind again";
     in-out property <string> notification: "Notification";
@@ -411,7 +411,7 @@ component PasswordInput inherits FlatSurface {
 
 export component MainWindow inherits Window {
     title: root.window-title;
-    out property <string> window-title: root.gallery-mode ? "CrossDesk " + GalleryStrings.texts[54] : "CrossDesk";
+    out property <string> window-title: root.gallery-mode ? "ufreedesk " + GalleryStrings.texts[54] : "ufreedesk";
     icon: @image-url("../../../resources/linux/crossdesk_256x256.png");
     preferred-width: root.minimum-window-width;
     preferred-height: root.minimum-window-height;
@@ -2613,7 +2613,7 @@ export component MainWindow inherits Window {
                                                     enabled: root.local-id != "";
                                                     mouse-cursor: pointer;
                                                     clicked => {
-                                                        if root.copy-text("CrossDesk 远程协助\n设备 ID: " + root.local-id
+                                                        if root.copy-text("ufreedesk 远程协助\n设备 ID: " + root.local-id
                                                             + (root.active-password != "" ? "\n连接密码: " + root.active-password : "")) {
                                                             root.uu-share-copied = true;
                                                         }
@@ -4599,7 +4599,7 @@ export component MainWindow inherits Window {
             width: min(480px, parent.width - 40px);
             height: min(416px, parent.height - 32px);
             title: UiStrings.release-notes;
-            header-status: "CrossDesk " + root.current-version;
+            header-status: "ufreedesk " + root.current-version;
             close-label: MessageStrings.close;
             close => { root.dismiss-release-welcome(); }
             VerticalLayout {
@@ -4717,7 +4717,7 @@ export component MainWindow inherits Window {
                                 image-fit: contain;
                             }
                             Text {
-                                text: "CrossDesk"; font-size: 16px; font-weight: 600;
+                                text: "ufreedesk"; font-size: 16px; font-weight: 600;
                                 color: WorkbenchStyle.text; vertical-alignment: center;
                             }
                             Text {
@@ -4773,21 +4773,10 @@ export component MainWindow inherits Window {
                     AboutNavigationGroup {
                         AboutNavigationRow {
                             grouped: true;
-                            title: AboutStrings.software-license;
-                            detail: "GPL v3";
-                            clicked => { root.about-component-index = 0; root.about-page = AboutPage.component; }
-                        }
-                        AboutRowSeparator { }
-                        AboutNavigationRow {
-                            grouped: true;
-                            title: AboutStrings.components;
-                            clicked => { root.about-page = AboutPage.components; }
-                        }
-                        AboutRowSeparator { }
-                        AboutNavigationRow {
-                            grouped: true;
-                            title: AboutStrings.source;
-                            clicked => { root.about-page = AboutPage.source; }
+                            title: "ufreedesk";
+                            detail: "uu.chengyifei.top";
+                            external: true;
+                            clicked => { root.open-about-link("https://uu.chengyifei.top"); }
                         }
                     }
                 }

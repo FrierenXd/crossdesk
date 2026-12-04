@@ -72,7 +72,7 @@ void PaintFallbackCover(HDC dc, const RECT& rect, const PrivacyScreenText& text)
     SetTextColor(dc, RGB(240, 244, 248));
     RECT title_rect{rect.left + pad_x, center_y - 64, rect.right - pad_x,
                     center_y - 16};
-    DrawTextW(dc, L"CrossDesk 隐私屏保护中", -1, &title_rect,
+    DrawTextW(dc, L"ufreedesk 隐私屏保护中", -1, &title_rect,
               DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
   }
   if (hint_font) {
@@ -673,7 +673,7 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
       }
 
       HWND hwnd = CreateWindowExW(
-          kFallbackCoverExStyle, kClassName, L"CrossDesk Privacy", WS_POPUP,
+          kFallbackCoverExStyle, kClassName, L"ufreedesk Privacy", WS_POPUP,
           rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
           nullptr, nullptr, instance, this);
       if (!hwnd) {

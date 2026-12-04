@@ -312,7 +312,7 @@ jobs:
           DEB="$(ls "$GITHUB_WORKSPACE"/deb/crossdesk-linux-amd64-*.deb | head -1)"
           RPM_OUT="/tmp/rpmout/crossdesk-linux-amd64-${VERSION_NUM}.el9.rpm"
           fpm -s deb -t rpm --name crossdesk --version "$BASE" --iteration "${ITER}.el9" \
-            --rpm-dist el9 --rpm-summary "CrossDesk self-hosted remote desktop client" \
+            --rpm-dist el9 --rpm-summary "ufreedesk private remote desktop client" \
             --no-auto-depends \
             --depends 'glibc >= 2.31' --depends 'libstdc++' \
             --depends 'libX11' --depends 'libXext' --depends 'libXrender' --depends 'libXft' \
