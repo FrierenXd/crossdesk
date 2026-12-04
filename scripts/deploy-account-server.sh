@@ -83,13 +83,25 @@ fi
 docker compose up -d --build
 
 SITE_CONF="/opt/crossdesk-web/site.conf"
-if ! grep -q 'proxy_read_timeout 3600s;' "${SITE_CONF}"; then
-  cp "${SITE_CONF}" "${SITE_CONF}.bak.$(date +%s)"
-  python3 - "${SITE_CONF}" <<'PYEOF'
-import re, sys
-path = sys.argv[1]
-text = open(path, 'r', encoding='utf-8').read()
-block = """    location ^~ /account/ {
+SITE_CONF_TMP="$(mktemp)"
+cat >"${SITE_CONF_TMP}" <<'SITECONFEOF'
+server {
+    listen 8443 ssl;
+    http2 on;
+    server_name uu.chengyifei.top;
+
+    ssl_certificate     /certs/api.crossdesk.cn_bundle.crt;
+    ssl_certificate_key /certs/api.crossdesk.cn.key;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_session_cache   shared:WebSSL:5m;
+    server_tokens off;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy same-origin always;
+    add_header Strict-Transport-Security "max-age=15552000" always;
+
+    # Web remote client is disabled; keep /account/ proxy for desktop clients.
+    location ^~ /account/ {
         proxy_pass http://crossdesk_account:8090/;
         proxy_http_version 1.1;
         proxy_set_header Connection "";
@@ -103,19 +115,18 @@ block = """    location ^~ /account/ {
         proxy_read_timeout 3600s;
     }
 
-"""
-pattern = re.compile(r'    location \^~ /account/ \{.*?\}\n\n?', re.S)
-if pattern.search(text):
-    text = pattern.sub(block, text, count=1)
-else:
-    anchor = "    location / {"
-    assert anchor in text, "Expected location / block in site.conf"
-    text = text.replace(anchor, block + anchor, 1)
-open(path, 'w', encoding='utf-8').write(text)
-PYEOF
+    location / {
+        return 404;
+    }
+}
+SITECONFEOF
+if ! cmp -s "${SITE_CONF_TMP}" "${SITE_CONF}"; then
+  cp "${SITE_CONF}" "${SITE_CONF}.bak.$(date +%s)"
+  cp "${SITE_CONF_TMP}" "${SITE_CONF}"
   docker exec crossdesk_web nginx -t
   docker exec crossdesk_web nginx -s reload
 fi
+unlink "${SITE_CONF_TMP}"
 
 NPM_CUSTOM_HTTP="/data/npm/data/nginx/custom/http.conf"
 if docker ps --format '{{.Names}}' | grep -qw npm-app-1 && [[ -f /data/npm/letsencrypt/live/npm-13/fullchain.pem ]]; then

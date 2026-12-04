@@ -44,7 +44,7 @@ type ReleaseSummary struct {
 	ReleaseNotes  string                         `json:"release_notes"`
 	TagName       string                         `json:"tag_name"`
 	ReleaseURL    string                         `json:"release_url"`
-	WebClientURL  string                         `json:"web_client_url"`
+	WebClientURL  string                         `json:"web_client_url,omitempty"`
 	CachedAt      int64                          `json:"cached_at"`
 	Stale         bool                           `json:"stale"`
 	Downloads     map[string]ReleaseDownloadItem `json:"downloads"`
@@ -441,9 +441,6 @@ func (s *Server) fetchReleaseManifest(ctx context.Context) (*ReleaseSummary, []b
 		releaseURL = "https://github.com/FrierenXd/crossdesk/releases/latest"
 	}
 	webClientURL := strings.TrimSpace(s.cfg.WebClientURL)
-	if webClientURL == "" {
-		webClientURL = "https://uu.chengyifei.top:8443"
-	}
 
 	return &ReleaseSummary{
 		LatestVersion: ver,

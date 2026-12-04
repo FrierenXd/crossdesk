@@ -887,7 +887,6 @@
       <nav class="nav-links" aria-label="主导航">
         <a href="#downloads">下载</a>
         <a href="#account-section">设备</a>
-        <a id="nav-web-client" href="https://uu.chengyifei.top:8443" target="_blank" rel="noopener">网页版 ↗</a>
       </nav>
 
       <div class="nav-actions" id="nav-guest">
@@ -1101,7 +1100,6 @@
       <div>© 2026 ufreedesk · uu.chengyifei.top</div>
       <div class="foot-links">
         <a href="#downloads">下载</a>
-        <a id="foot-web-client" href="https://uu.chengyifei.top:8443" target="_blank" rel="noopener">网页版</a>
         <a href="/admin">管理后台</a>
       </div>
     </div>
@@ -1295,11 +1293,11 @@
       if (/android/i.test(ua)) {
         os = 'mobile';
         label = 'Android';
-        note = '移动端可直接使用网页版远程控制';
+        note = '当前仅提供桌面客户端，请在电脑端下载安装';
       } else if (/iphone|ipad|ipod/i.test(ua) || (plat === 'macintel' && navigator.maxTouchPoints > 1)) {
         os = 'mobile';
         label = 'iOS / iPadOS';
-        note = '移动端可直接使用网页版远程控制';
+        note = '当前仅提供桌面客户端，请在电脑端下载安装';
       } else if (/mac os x|macintosh/i.test(ua) || plat.includes('mac')) {
         os = 'macos';
         arch = 'arm64';
@@ -1389,12 +1387,9 @@
       const dls = releaseData.downloads || {};
       const ver = releaseData.latest_version || releaseData.version || '--';
       const rDate = releaseData.release_date || '--';
-      const webUrl = releaseData.web_client_url || 'https://uu.chengyifei.top:8443';
 
       document.getElementById('hero-version').textContent = 'v' + ver;
       document.getElementById('hero-date').textContent = rDate;
-      document.getElementById('nav-web-client').href = webUrl;
-      document.getElementById('foot-web-client').href = webUrl;
       document.getElementById('notes-title').textContent = `v${ver} 更新日志 (${rDate})`;
       document.getElementById('notes-body').textContent = (releaseData.release_notes || '本次发布包含最新桌面端功能与优化。').trim();
 
@@ -1418,8 +1413,8 @@
           primaryText = '下载 Linux DEB';
         }
       } else {
-        primary = { url: webUrl, size: 0 };
-        primaryText = '打开网页版 ↗';
+        primary = { url: '#downloads', size: 0 };
+        primaryText = '查看桌面客户端';
       }
 
       primaryAsset = primary && primary.sha256 ? primary : null;
@@ -1427,7 +1422,7 @@
       primaryIcon.innerHTML = envInfo.os === 'mobile' ? '' : SVG_DOWNLOAD;
       primaryLabel.textContent = primaryText;
       primaryBtn.href = (primary && primary.url) || '#downloads';
-      primaryBtn.target = envInfo.os === 'mobile' ? '_blank' : '_self';
+      primaryBtn.target = '_self';
 
       secondaryBtn.href = secondary.url;
       secondaryBtn.textContent = secondaryText;

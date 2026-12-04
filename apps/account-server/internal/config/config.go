@@ -46,7 +46,7 @@ func Load() (*Config, error) {
 		ReleaseDownloadBaseURL: envOrDefault("RELEASE_DOWNLOAD_BASE_URL", "https://github.com/FrierenXd/crossdesk/releases/download"),
 		ReleasePageURL:     envOrDefault("RELEASE_PAGE_URL", "https://github.com/FrierenXd/crossdesk/releases/latest"),
 		PublicBaseURL:      envOrDefault("PUBLIC_BASE_URL", "https://uu.chengyifei.top"),
-		WebClientURL:       envOrDefault("WEB_CLIENT_URL", "https://uu.chengyifei.top:8443"),
+		WebClientURL:       envOrDefault("WEB_CLIENT_URL", ""),
 		SignalClientKeys:   parseCSVEnv("SIGNAL_CLIENT_KEYS"),
 		SignalUpstreamAddr: envOrDefault("SIGNAL_UPSTREAM_ADDR", "host.docker.internal:9099"),
 		SignalUpstreamHost: envOrDefault("SIGNAL_UPSTREAM_HOST", "uu.chengyifei.top:9099"),

@@ -299,7 +299,6 @@ func TestPortalAndLatestRelease(t *testing.T) {
 		TrustProxy:         true,
 		ReleaseManifestURL: manifestSrv.URL,
 		ReleasePageURL:     "https://github.com/FrierenXd/crossdesk/releases/latest",
-		WebClientURL:       "https://uu.chengyifei.top:8443",
 	}
 	srv := api.NewServer(cfg, st, cm)
 	h := srv.Handler()
@@ -309,6 +308,9 @@ func TestPortalAndLatestRelease(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "ufreedesk") || !strings.Contains(rec.Body.String(), "全平台下载") {
 		t.Fatalf("expected portal HTML on /, got %d", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), ":8443") || strings.Contains(rec.Body.String(), "网页版") {
+		t.Fatalf("expected portal HTML to not contain web-client links")
 	}
 
 	req = httptest.NewRequest("GET", "/", nil)
