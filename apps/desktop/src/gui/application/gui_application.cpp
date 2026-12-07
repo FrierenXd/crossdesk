@@ -52,6 +52,7 @@
 #include "features/gallery/preview_bandwidth.h"
 #include "features/gallery/preview_resolution.h"
 #include "features/input/pointer_motion.h"
+#include "features/input/mouse_move_coalescer.h"
 #include "features/input/stream_keyboard_focus.h"
 #include "filesystem_utf8.h"
 #include "localization.h"
@@ -1187,6 +1188,8 @@ struct GuiApplication::SlintUi {
   float pointer_x = 0, pointer_y = 0;
   std::set<int> pressed_mouse_buttons;
   PointerMotion pointer_motion;
+  MouseMoveCoalescer mouse_move_coalescer;
+  slint::Timer mouse_move_flush_timer;
   uint64_t announcement_version = UINT64_MAX;
   std::string announcement_selected_id, announcement_selected_revision;
   // Share the window shell and dialogs, but keep each component's UI state and
@@ -1636,6 +1639,10 @@ void GuiApplication::InitializeUi() {
       std::make_shared<const std::function<void()>>(
           [this] { RequestVideoPresent(); }), std::memory_order_release);
 #endif
+  cursor_sync_enabled_.store(true, std::memory_order_release);
+  std::atomic_store_explicit(&cursor_state_wakeup_,
+      std::make_shared<const std::function<void()>>(
+          [this] { RequestCursorSync(); }), std::memory_order_release);
   // Keep the native Windows frame. On some OpenGL drivers winit's undecorated
   // window draws at the caption inset while mouse events use the client origin.
 #if defined(__linux__) && !defined(__OHOS__)
@@ -2796,7 +2803,11 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
     }
     props->selected_display_ = index;
     view.window->global<ui::RemoteCursor>().invoke_reset();
-    if (controlled_remote_id_ == props->remote_id_) ui_->pointer_motion = {};
+    if (controlled_remote_id_ == props->remote_id_) {
+      ui_->pointer_motion = {};
+      ui_->mouse_move_flush_timer.stop();
+      ui_->mouse_move_coalescer.Reset();
+    }
     {
       std::lock_guard lock(props->remote_cursor_state_mutex_);
       props->cursor_presentation_ = {};
@@ -4992,7 +5003,11 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   }
   if (restore_display_id && props->peer_) {
     view.window->global<ui::RemoteCursor>().invoke_reset();
-    if (controlled_remote_id_ == props->remote_id_) ui_->pointer_motion = {};
+    if (controlled_remote_id_ == props->remote_id_) {
+      ui_->pointer_motion = {};
+      ui_->mouse_move_flush_timer.stop();
+      ui_->mouse_move_coalescer.Reset();
+    }
     {
       std::lock_guard lock(props->remote_cursor_state_mutex_);
       props->cursor_presentation_ = {};
@@ -5203,6 +5218,68 @@ void GuiApplication::RequestVideoPresent() {
     }
     PresentPendingVideoFrame();
   });
+}
+
+void GuiApplication::RequestCursorSync() {
+  if (!cursor_sync_enabled_.load(std::memory_order_acquire)) return;
+  if (cursor_sync_queued_.exchange(true, std::memory_order_acq_rel)) return;
+  slint::invoke_from_event_loop([this] {
+    cursor_sync_queued_.store(false, std::memory_order_release);
+    if (exit_ || !ui_) return;
+    SyncRemoteCursors();
+  });
+}
+
+void GuiApplication::SyncRemoteCursors() {
+  if (!ui_) return;
+  const uint64_t now = SDL_GetTicks();
+  for (auto& [_, view] : ui_->streams) {
+    if (!view.Visible() || !view.session) continue;
+    const auto& props = view.session;
+    const auto status = props->connection_status_.load();
+    HostPlatform remote_platform = HostPlatform::Unknown;
+    {
+      std::lock_guard lock(props->remote_version_mutex_);
+      remote_platform = props->remote_platform_;
+    }
+    int remote_cursor_shape =
+        static_cast<int>(RemoteCursorShape::default_cursor);
+    bool remote_cursor_active = false;
+    {
+      std::lock_guard lock(props->remote_cursor_state_mutex_);
+      remote_cursor_active =
+          status == MiniRtcConnectionStatus::MiniRtcConnectionConnected &&
+          props->control_mouse_ && props->remote_cursor_state_received_;
+      if (remote_cursor_active) {
+        remote_cursor_shape = static_cast<int>(
+            props->cursor_presentation_.Resolve(now, remote_platform));
+      }
+    }
+    view.window->set_remote_cursor_active(remote_cursor_active);
+    view.window->set_remote_cursor_shape(remote_cursor_shape);
+  }
+  if (!ui_->gallery_control_id.empty()) {
+    auto controlled = FindRemoteSession(ui_->gallery_control_id);
+    if (controlled && !controlled->closing_ &&
+        controlled->connection_status_ ==
+            MiniRtcConnectionStatus::MiniRtcConnectionConnected) {
+      HostPlatform platform = HostPlatform::Unknown;
+      {
+        std::lock_guard lock(controlled->remote_version_mutex_);
+        platform = controlled->remote_platform_;
+      }
+      auto cursor_shape = RemoteCursorShape::default_cursor;
+      {
+        std::lock_guard lock(controlled->remote_cursor_state_mutex_);
+        if (controlled->remote_cursor_state_received_) {
+          cursor_shape =
+              controlled->cursor_presentation_.Resolve(now, platform);
+        }
+      }
+      ui_->wall->set_gallery_remote_cursor_shape(
+          static_cast<int>(cursor_shape));
+    }
+  }
 }
 
 void GuiApplication::UpdateVideoFrameScheduler() {
@@ -6615,9 +6692,18 @@ void GuiApplication::DisconnectSession(const std::string& id) {
 
 void GuiApplication::ResetPointerMotion() {
   ui_->pointer_motion = {};
+  ui_->mouse_move_flush_timer.stop();
+  ui_->mouse_move_coalescer.Reset();
   ui_->wall->global<ui::RemoteCursor>().invoke_reset();
   if (auto* view = FindStreamView(controlled_remote_id_); view && ui_->gallery_control_id.empty())
     view->window->global<ui::RemoteCursor>().invoke_reset();
+}
+
+void GuiApplication::FlushPendingMouseMove() {
+  if (exit_ || !ui_) return;
+  const auto pending =
+      ui_->mouse_move_coalescer.Flush(MouseMoveCoalescer::Clock::now());
+  if (pending) SendRemoteInput(*pending);
 }
 
 std::optional<VideoPoint> GuiApplication::MapRemotePointer(
@@ -6726,6 +6812,24 @@ void GuiApplication::SendPointerInput(int button, int kind, float x, float y, bo
   if (kind == 2) ui_->pressed_mouse_buttons.erase(button);
   ui_->pointer_x = point->x;
   ui_->pointer_y = point->y;
+  const auto now = MouseMoveCoalescer::Clock::now();
+  if (action.m.flag == MouseFlag::move) {
+    std::chrono::milliseconds flush_delay{0};
+    if (auto ready =
+            ui_->mouse_move_coalescer.Submit(action, now, &flush_delay)) {
+      ui_->mouse_move_flush_timer.stop();
+      SendRemoteInput(*ready);
+    } else if (!ui_->mouse_move_flush_timer.running()) {
+      ui_->mouse_move_flush_timer.start(
+          slint::TimerMode::SingleShot, flush_delay,
+          [this] { FlushPendingMouseMove(); });
+    }
+    return;
+  }
+  ui_->mouse_move_flush_timer.stop();
+  if (auto pending = ui_->mouse_move_coalescer.TakePendingBeforeNonMove(now)) {
+    SendRemoteInput(*pending);
+  }
   SendRemoteInput(action);
 }
 
@@ -6750,6 +6854,11 @@ void GuiApplication::SendScrollInput(float delta_x, float delta_y, float x,
   ui_->pointer_x = point->x;
   ui_->pointer_y = point->y;
   SyncPointerShift(shift);
+  ui_->mouse_move_flush_timer.stop();
+  if (auto pending = ui_->mouse_move_coalescer.TakePendingBeforeNonMove(
+          MouseMoveCoalescer::Clock::now())) {
+    SendRemoteInput(*pending);
+  }
   SendRemoteInput(action, delta);
 }
 
@@ -8580,8 +8689,12 @@ void GuiApplication::Cleanup() {
   // This covers every platform: the wakeup may be invoked from a decoder thread
   // that outlives the window.
   video_present_enabled_.store(false, std::memory_order_relaxed);
+  cursor_sync_enabled_.store(false, std::memory_order_release);
   std::atomic_store_explicit(&video_frame_wakeup_,
       std::shared_ptr<const std::function<void()>>{}, std::memory_order_release);
+  std::atomic_store_explicit(&cursor_state_wakeup_,
+      std::shared_ptr<const std::function<void()>>{}, std::memory_order_release);
+  if (ui_) ui_->mouse_move_flush_timer.stop();
 #if defined(__APPLE__)
   if (ui_) ui_->video_scheduler.Stop();
 #endif

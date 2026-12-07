@@ -360,6 +360,12 @@ class GuiRuntime : protected gui_detail::GuiState {
                                               std::memory_order_acquire))
       (*wake)();
   }
+  std::shared_ptr<const std::function<void()>> cursor_state_wakeup_;
+  void NotifyCursorStateChanged() {
+    if (auto wake = std::atomic_load_explicit(&cursor_state_wakeup_,
+                                              std::memory_order_acquire))
+      (*wake)();
+  }
 
  private:
   friend class ClipboardController;

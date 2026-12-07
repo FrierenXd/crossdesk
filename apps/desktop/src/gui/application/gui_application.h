@@ -126,6 +126,8 @@ private:
   // multiple wakeups into one event-loop task so a busy UI cannot queue work
   // faster than it drains it.
   void RequestVideoPresent();
+  void RequestCursorSync();
+  void SyncRemoteCursors();
   void UpdateVideoFrameScheduler();
   void SyncStreamKeyboardFocus();
   bool RequestWindowFullscreen(StreamView& view);
@@ -160,6 +162,7 @@ private:
   void DisconnectSession(const std::string &remote_id);
   void CloseDisconnectedSessions();
   void ResetPointerMotion();
+  void FlushPendingMouseMove();
   std::optional<VideoPoint> MapRemotePointer(RemoteSession& session, float x, float y);
   void SyncPointerShift(bool shift);
   void SendPointerInput(int button, int kind, float x, float y, bool shift);
@@ -191,6 +194,8 @@ private:
   std::chrono::steady_clock::time_point last_video_frame_gap_log_time_{};
   std::atomic<bool> video_present_queued_{false};
   std::atomic<bool> video_present_enabled_{false};
+  std::atomic<bool> cursor_sync_queued_{false};
+  std::atomic<bool> cursor_sync_enabled_{false};
   SignalConnectionIndicator signal_connection_indicator_;
   HostPowerManager host_power_;
   std::chrono::system_clock::time_point last_tick_wall_time_{};

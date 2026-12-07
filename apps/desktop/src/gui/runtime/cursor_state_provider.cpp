@@ -38,7 +38,9 @@ bool CursorStateProvider::Sample(const std::vector<DisplayInfo>& displays,
     state->render_mode = static_cast<CursorRenderMode>(secure_cursor.render_mode);
     state->hidden_reason =
         static_cast<CursorHiddenReason>(secure_cursor.hidden_reason);
-    state->shape = state->visible
+    const bool show_local_shape =
+        state->visible || state->render_mode == CursorRenderMode::embedded;
+    state->shape = show_local_shape
                        ? static_cast<RemoteCursorShape>(secure_cursor.shape)
                        : RemoteCursorShape::none;
     return true;

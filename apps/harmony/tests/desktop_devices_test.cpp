@@ -317,7 +317,7 @@ int main() {
   assert(cursor_state.shape == RemoteCursorShape::none && !cursor_state.position_valid);
   CursorPresentation embedded;
   embedded.Observe(cursor_state, 100);
-  assert(embedded.Resolve(101, HostPlatform::HarmonyOS) == RemoteCursorShape::none);
+  assert(embedded.Resolve(101, HostPlatform::HarmonyOS) == RemoteCursorShape::default_cursor);
   assert(screen->Start(false) == 0 && !capture_show_cursor);
   assert(cursor.Sample(screen->GetDisplayInfoList(), 0, &cursor_state));
   assert(cursor_state.render_mode == CursorRenderMode::separate);

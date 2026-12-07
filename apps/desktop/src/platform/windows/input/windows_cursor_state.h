@@ -28,8 +28,12 @@ class WindowsCursorState {
                          : showing ? CursorRenderMode::separate
                                    : CursorRenderMode::hidden;
     state->visible = state->render_mode == CursorRenderMode::separate;
-    state->shape = state->visible ? ShapeFromWindowsCursor(info.hCursor)
-                                  : RemoteCursorShape::none;
+    // Always report semantic cursor shape when visible on the remote desktop
+    // (including embedded/software-cursor outputs) so controllers keeping a
+    // zero-latency native cursor match I-beam, pointer, resize, etc.
+    state->shape = (state->visible || (embedded && showing))
+                       ? ShapeFromWindowsCursor(info.hCursor)
+                       : RemoteCursorShape::none;
     state->hidden_reason = CursorHiddenReason::unspecified;
     if (!showing && !embedded) {
       state->hidden_reason = (info.flags & CURSOR_SUPPRESSED)

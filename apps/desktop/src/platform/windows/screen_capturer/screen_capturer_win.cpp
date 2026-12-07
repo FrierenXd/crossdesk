@@ -389,9 +389,18 @@ void ScreenCapturerWin::ReleaseNativeCursor() {
 }
 
 void ScreenCapturerWin::UpdateNativeCursor(ScreenCapturer* backend) {
-  const bool required = unattended_host_ && native_cursor_enabled_.load() && !show_cursor_.load() &&
-      IsCurrentSessionUserDesktopActive() &&
-      (virtual_display_.active() || CapturesUsbmmiddOutput(backend));
+  const bool usbmmidd_active =
+      virtual_display_.active() || CapturesUsbmmiddOutput(backend);
+  // On a headless Windows host (no physical monitor attached), hide the
+  // virtual display's software cursor even outside unattended-service mode so
+  // desktop controllers get a clean zero-latency local cursor with no ghosting.
+  const bool allow_native_cursor =
+      (unattended_host_ && native_cursor_enabled_.load()) ||
+      (usbmmidd_active && (native_cursor_guard_ != nullptr ||
+                           QueryAttachedPhysicalDisplayMode().width == 0));
+  const bool required = !show_cursor_.load() &&
+      IsCurrentSessionUserDesktopActive() && usbmmidd_active &&
+      allow_native_cursor;
   if (!required) {
     ReleaseNativeCursor();
     return;
@@ -2268,10 +2277,12 @@ void ScreenCapturerWin::SecureDesktopCaptureLoop(bool normal_backend_suspended) 
         }
       }
 
-      if (unattended_host_ && !desktop_available) {
+      if (!desktop_available) {
         ReleaseNativeCursor();
-        CheckDisplayPresence(now);
-        MaybeAdoptVirtualDisplay();
+        if (unattended_host_) {
+          CheckDisplayPresence(now);
+          MaybeAdoptVirtualDisplay();
+        }
       }
       if (!status.capture_active || status.active_session_id == 0xFFFFFFFF) {
         normal_capture_iteration = true;

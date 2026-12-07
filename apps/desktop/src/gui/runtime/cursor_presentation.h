@@ -33,16 +33,30 @@ class CursorPresentation {
     const bool separate =
         state.render_mode == CursorRenderMode::separate ||
         (state.render_mode == CursorRenderMode::legacy && state.visible);
+    const bool embedded = state.render_mode == CursorRenderMode::embedded;
     hidden_reason_ = state.render_mode == CursorRenderMode::hidden
                          ? state.hidden_reason : CursorHiddenReason::unspecified;
     if (separate) {
       mac_locator_allowed_ = state.shape != RemoteCursorShape::none;
+    } else if (embedded) {
+      mac_locator_allowed_ = true;
     } else if (hidden_reason_ != CursorHiddenReason::system_hidden) {
-      // Embedded cursors and other hiding policies end the separate-cursor
-      // history. A later system_hidden sample must not revive that overlay.
+      // Explicit non-typing hiding policies end the separate-cursor history.
+      // A later system_hidden sample must not revive that overlay.
       mac_locator_allowed_ = false;
     }
-    held_shape_ = separate ? state.shape : RemoteCursorShape::none;
+    // Keep the controller's zero-latency native OS cursor visible even when the
+    // host video frame still contains a software/composited cursor (embedded).
+    // Only hide the local cursor when the remote host explicitly hides it.
+    if (separate) {
+      held_shape_ = state.shape;
+    } else if (embedded) {
+      held_shape_ = state.shape != RemoteCursorShape::none
+                        ? state.shape
+                        : last_visible_shape_;
+    } else {
+      held_shape_ = RemoteCursorShape::none;
+    }
     if (held_shape_ != RemoteCursorShape::none) {
       last_visible_shape_ = held_shape_;
     }
