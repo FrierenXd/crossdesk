@@ -65,7 +65,7 @@ struct DisplayResolutionState {
   }
 
   void Expire(uint64_t now) {
-    if (pending && now - request_tick >= 10000) {
+    if (pending && now - request_tick >= 45000) {
       pending = false;
       failed = true;
     }

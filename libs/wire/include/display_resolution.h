@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -83,6 +84,26 @@ inline bool SupportsDisplayResolution(const DisplayResolutionInfo &display,
          display.display_key == change.display_key &&
          std::find(display.modes.begin(), display.modes.end(),
                    change.resolution) != display.modes.end();
+}
+
+inline std::vector<DisplayResolution> MergeDisplayResolutions(
+    const std::vector<DisplayResolution> &primary,
+    const std::vector<DisplayResolution> &extra) {
+  std::map<std::pair<int, int>, DisplayResolution> merged;
+  auto add = [&](const DisplayResolution &mode) {
+    if (!ValidDisplayResolution(mode)) return;
+    merged[{mode.width, mode.height}] = mode;
+  };
+  for (const auto &mode : primary) add(mode);
+  for (const auto &mode : extra) add(mode);
+  std::vector<DisplayResolution> result;
+  result.reserve(
+      (std::min)(merged.size(), static_cast<size_t>(kMaxDisplayResolutionModes)));
+  for (auto it = merged.rbegin(); it != merged.rend(); ++it) {
+    result.push_back(it->second);
+    if (result.size() == kMaxDisplayResolutionModes) break;
+  }
+  return result;
 }
 
 } // namespace crossdesk

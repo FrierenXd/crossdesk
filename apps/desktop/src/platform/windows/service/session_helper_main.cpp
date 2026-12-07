@@ -562,8 +562,11 @@ std::string HandleVirtualDisplayCommand(const std::string& command,
     });
   }
   crossdesk::VirtualDisplayMode mode;
-  if (crossdesk::ParseVirtualDisplayPlugCommand(command, &mode)) {
-    return StartVirtualDisplayJob(job, "plug", [job, mode](std::string* error) {
+  bool allow_with_physical = false;
+  if (crossdesk::ParseVirtualDisplayPlugCommand(command, &mode,
+                                                &allow_with_physical)) {
+    return StartVirtualDisplayJob(
+        job, "plug", [job, mode, allow_with_physical](std::string* error) {
       {
         // This job only starts when no other job runs, so any unplug queued
         // behind an earlier plug has already been honoured.
@@ -571,7 +574,8 @@ std::string HandleVirtualDisplayCommand(const std::string& command,
         job->unplug_queued = false;
       }
       int plugged = 0;
-      const bool ok = crossdesk::ProvisionUsbmmiddDisplay(mode, &plugged, error);
+      const bool ok = crossdesk::ProvisionUsbmmiddDisplay(
+          mode, &plugged, error, allow_with_physical);
       int to_release = 0;
       {
         std::lock_guard<std::mutex> lock(job->mutex);

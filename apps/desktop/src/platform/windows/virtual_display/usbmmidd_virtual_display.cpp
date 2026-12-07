@@ -14,12 +14,14 @@
 // clang-format on
 
 #include <algorithm>
+#include <iterator>
 #include <mutex>
 #include <string>
 #include <vector>
 
 #include "rd_log.h"
 #include "../screen_capturer/display_presence.h"
+#include "../service/session_helper_shared.h"
 
 namespace crossdesk {
 
@@ -153,6 +155,147 @@ void MarkUsbmmiddDriverInstalledByCrossDesk() {
     LOG_WARN("usbmmidd: failed to record the driver install marker, error={}",
              set);
   }
+}
+
+bool IsUsbmmiddInstalledByCrossDesk() {
+  DWORD value = 0;
+  DWORD size = sizeof(value);
+  return RegGetValueW(HKEY_LOCAL_MACHINE, kUsbmmiddInstallMarkerKey,
+                      kUsbmmiddInstallMarkerValue,
+                      RRF_RT_REG_DWORD | RRF_SUBKEY_WOW6464KEY, nullptr, &value,
+                      &size) == ERROR_SUCCESS &&
+         value != 0;
+}
+
+bool HasUsbmmiddAdminPrivileges() {
+  BYTE admin_sid[SECURITY_MAX_SID_SIZE];
+  DWORD size = sizeof(admin_sid);
+  BOOL member = FALSE;
+  return CreateWellKnownSid(WinBuiltinAdministratorsSid, nullptr, admin_sid,
+                            &size) &&
+         CheckTokenMembership(nullptr, admin_sid, &member) && member;
+}
+
+bool IsSessionHelperPipePresent() {
+  DWORD session_id = 0xFFFFFFFF;
+  if (!ProcessIdToSessionId(GetCurrentProcessId(), &session_id)) return false;
+  const std::wstring pipe = GetCrossDeskSessionHelperPipeName(session_id);
+  if (pipe.empty()) return false;
+  if (WaitNamedPipeW(pipe.c_str(), 0)) return true;
+  return GetLastError() == ERROR_SEM_TIMEOUT;
+}
+
+std::vector<VirtualDisplayMode> ReadConfiguredUsbmmiddModes() {
+  std::vector<VirtualDisplayMode> modes;
+  for (int index = 0; index < 10; ++index) {
+    const std::wstring name = std::to_wstring(index);
+    wchar_t buffer[64] = {0};
+    DWORD size = sizeof(buffer);
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, kUsbmmiddMonitorsRegistryKey,
+                     name.c_str(), RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY,
+                     nullptr, buffer, &size) != ERROR_SUCCESS) {
+      continue;
+    }
+    VirtualDisplayMode parsed;
+    if (ParseVirtualDisplayModeString(buffer, &parsed) &&
+        std::find(modes.begin(), modes.end(), parsed) == modes.end()) {
+      modes.push_back(parsed);
+    }
+  }
+  return modes;
+}
+
+void ConfigureUsbmmiddMonitorModes(const UsbmmiddPackage& package) {
+  if (!IsUsbmmiddInstalledByCrossDesk()) return;
+  HKEY key = nullptr;
+  const LONG open = RegCreateKeyExW(
+      HKEY_LOCAL_MACHINE, kUsbmmiddMonitorsRegistryKey, 0, nullptr, 0,
+      KEY_READ | KEY_WRITE | KEY_WOW64_64KEY, nullptr, &key, nullptr);
+  if (open != ERROR_SUCCESS) {
+    LOG_WARN("usbmmidd: failed to open Monitors registry key, error={}", open);
+    return;
+  }
+  bool changed = false;
+  auto write_if_different = [&](const wchar_t* name,
+                                const std::wstring& desired) {
+    wchar_t existing[64] = {0};
+    DWORD size = sizeof(existing);
+    DWORD type = 0;
+    if (RegQueryValueExW(key, name, nullptr, &type,
+                         reinterpret_cast<BYTE*>(existing),
+                         &size) == ERROR_SUCCESS &&
+        type == REG_SZ && desired == existing) {
+      return;
+    }
+    const DWORD bytes =
+        static_cast<DWORD>((desired.size() + 1) * sizeof(wchar_t));
+    if (RegSetValueExW(key, name, 0, REG_SZ,
+                       reinterpret_cast<const BYTE*>(desired.c_str()),
+                       bytes) == ERROR_SUCCESS) {
+      changed = true;
+    }
+  };
+  write_if_different(nullptr, L"1920,1080");
+  const size_t count =
+      sizeof(kDefaultUsbmmiddSupportedModes) /
+      sizeof(kDefaultUsbmmiddSupportedModes[0]);
+  for (size_t index = 0; index < count && index < 10; ++index) {
+    const auto& mode = kDefaultUsbmmiddSupportedModes[count - 1 - index];
+    const std::wstring name = std::to_wstring(index);
+    const std::wstring value =
+        std::to_wstring(mode.width) + L"," + std::to_wstring(mode.height);
+    write_if_different(name.c_str(), value);
+  }
+  RegCloseKey(key);
+  if (changed && CountUsbmmiddMonitors() == 0 && package.Available()) {
+    std::string restart_error;
+    if (RunUsbmmiddInstaller(package, L"restart usbmmidd",
+                             kInstallerCommandTimeoutMs, &restart_error)) {
+      WaitUntil(5000, IsUsbmmiddDriverInstalled);
+      LOG_INFO("usbmmidd: updated configured monitor modes and restarted driver");
+    } else {
+      LOG_WARN("usbmmidd: updated monitor modes but driver restart failed: {}",
+               restart_error);
+    }
+  }
+}
+
+std::wstring GetPathSourceGdiDeviceName(const DISPLAYCONFIG_PATH_INFO& path) {
+  DISPLAYCONFIG_SOURCE_DEVICE_NAME source{};
+  source.header = {DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, sizeof(source),
+                   path.sourceInfo.adapterId, path.sourceInfo.id};
+  if (DisplayConfigGetDeviceInfo(&source.header) != ERROR_SUCCESS) return {};
+  return source.viewGdiDeviceName;
+}
+
+bool IsUsbmmiddTopologyPath(const DISPLAYCONFIG_PATH_INFO& path,
+                            const std::wstring& source_name) {
+  if (!source_name.empty() && IsUsbmmiddDisplayDevice(source_name)) return true;
+  DISPLAYCONFIG_ADAPTER_NAME adapter{};
+  adapter.header = {DISPLAYCONFIG_DEVICE_INFO_GET_ADAPTER_NAME, sizeof(adapter),
+                    path.targetInfo.adapterId, 0};
+  if (DisplayConfigGetDeviceInfo(&adapter.header) == ERROR_SUCCESS &&
+      ContainsCaseInsensitive(adapter.adapterDevicePath, kUsbmmiddHardwareId)) {
+    return true;
+  }
+  DISPLAYCONFIG_TARGET_DEVICE_NAME target{};
+  target.header = {DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, sizeof(target),
+                   path.targetInfo.adapterId, path.targetInfo.id};
+  if (DisplayConfigGetDeviceInfo(&target.header) == ERROR_SUCCESS &&
+      (ContainsCaseInsensitive(target.monitorDevicePath, kUsbmmiddHardwareId) ||
+       ContainsCaseInsensitive(target.monitorFriendlyDeviceName,
+                               kUsbmmiddAdapterDescription))) {
+    return true;
+  }
+  return false;
+}
+
+bool DeviceHasCurrentSettings(const std::wstring& device) {
+  if (device.empty()) return false;
+  DEVMODEW mode{};
+  mode.dmSize = sizeof(mode);
+  return EnumDisplaySettingsW(device.c_str(), ENUM_CURRENT_SETTINGS, &mode) &&
+         mode.dmPelsWidth > 0 && mode.dmPelsHeight > 0;
 }
 
 bool DeviceHasUsbmmiddHardwareId(HDEVINFO device_info,
@@ -527,6 +670,158 @@ UsbmmiddStatus QueryUsbmmiddStatus() {
   return status;
 }
 
+bool IsUsbmmiddProvisioningAvailable() {
+  if (GetSystemMetrics(SM_REMOTESESSION) != 0) return false;
+  if (!LocateUsbmmiddPackage().Available()) return false;
+  return HasUsbmmiddAdminPrivileges() || IsSessionHelperPipePresent();
+}
+
+std::vector<VirtualDisplayMode> GetAdvertisedUsbmmiddModes() {
+  if (!IsUsbmmiddProvisioningAvailable()) return {};
+  const std::wstring attached = FindUsbmmiddDisplayDeviceName();
+  if (!attached.empty()) {
+    auto modes = EnumerateModes(attached);
+    if (!modes.empty()) return modes;
+  }
+  if (IsUsbmmiddDriverInstalled() && !IsUsbmmiddInstalledByCrossDesk()) {
+    auto configured = ReadConfiguredUsbmmiddModes();
+    if (!configured.empty()) return configured;
+  }
+  return std::vector<VirtualDisplayMode>(
+      std::begin(kDefaultUsbmmiddSupportedModes),
+      std::end(kDefaultUsbmmiddSupportedModes));
+}
+
+DisplayTopologySnapshot CaptureDisplayTopology() {
+  DisplayTopologySnapshot snapshot;
+  for (int attempt = 0; attempt < 4; ++attempt) {
+    UINT32 path_count = 0;
+    UINT32 mode_count = 0;
+    if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &path_count,
+                                    &mode_count) != ERROR_SUCCESS) {
+      break;
+    }
+    std::vector<DISPLAYCONFIG_PATH_INFO> paths((std::max)(path_count, 1u));
+    std::vector<DISPLAYCONFIG_MODE_INFO> modes((std::max)(mode_count, 1u));
+    const LONG status = QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &path_count,
+                                           paths.data(), &mode_count,
+                                           modes.data(), nullptr);
+    if (status == ERROR_INSUFFICIENT_BUFFER) continue;
+    if (status != ERROR_SUCCESS) break;
+    paths.resize(path_count);
+    modes.resize(mode_count);
+    snapshot.paths = std::move(paths);
+    snapshot.modes = std::move(modes);
+    return snapshot;
+  }
+  return {};
+}
+
+bool SwitchTopologyToVirtualDisplay(const std::wstring& replaced_device,
+                                    std::string* error) {
+  if (!WaitUntil(3000, [] { return !FindUsbmmiddDisplayDeviceName().empty(); })) {
+    SetError(error, "usbmmidd_monitor_not_attached");
+    return false;
+  }
+  const DisplayTopologySnapshot current = CaptureDisplayTopology();
+  if (!current.Valid()) {
+    SetError(error, "display_topology_query_failed");
+    return false;
+  }
+  std::vector<DISPLAYCONFIG_PATH_INFO> kept_paths;
+  bool has_virtual = false;
+  bool has_replaced = false;
+  for (const auto& path : current.paths) {
+    if (!(path.flags & DISPLAYCONFIG_PATH_ACTIVE)) continue;
+    const std::wstring source_name = GetPathSourceGdiDeviceName(path);
+    const bool is_virtual = IsUsbmmiddTopologyPath(path, source_name);
+    const bool is_replaced =
+        !is_virtual && !replaced_device.empty() &&
+        _wcsicmp(source_name.c_str(), replaced_device.c_str()) == 0;
+    if (is_virtual) has_virtual = true;
+    if (is_replaced) {
+      has_replaced = true;
+      continue;
+    }
+    DISPLAYCONFIG_PATH_INFO cleaned = path;
+    cleaned.flags = DISPLAYCONFIG_PATH_ACTIVE;
+    cleaned.sourceInfo.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
+    cleaned.targetInfo.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
+    cleaned.sourceInfo.statusFlags = 0;
+    cleaned.targetInfo.statusFlags = 0;
+    kept_paths.push_back(cleaned);
+  }
+  if (!has_virtual) {
+    SetError(error, "usbmmidd_topology_path_missing");
+    return false;
+  }
+  if (!has_replaced) return true;
+  const LONG applied = SetDisplayConfig(
+      static_cast<UINT32>(kept_paths.size()), kept_paths.data(), 0, nullptr,
+      SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES);
+  if (applied == ERROR_SUCCESS) {
+    LOG_INFO("usbmmidd: detached '{}' and switched display topology to virtual display",
+             Narrow(replaced_device));
+    return true;
+  }
+  LOG_WARN("usbmmidd: detach of '{}' failed (error={}); falling back to extend topology",
+           Narrow(replaced_device), applied);
+  const LONG extended =
+      SetDisplayConfig(0, nullptr, 0, nullptr, SDC_TOPOLOGY_EXTEND | SDC_APPLY);
+  if (extended == ERROR_SUCCESS) return true;
+  SetError(error, "usbmmidd_topology_switch_failed:" + std::to_string(applied) +
+                      ":" + std::to_string(extended));
+  return false;
+}
+
+bool RestoreDisplayTopology(const DisplayTopologySnapshot& snapshot,
+                            const std::wstring& origin_device,
+                            std::string* error) {
+  WaitUntil(2000, [] { return CountUsbmmiddMonitors() == 0; });
+  const auto current = CaptureDisplayTopology();
+  const bool origin_already_active =
+      origin_device.empty() ? current.Valid()
+                            : DeviceHasCurrentSettings(origin_device);
+  if (origin_already_active &&
+      (!snapshot.Valid() || current.paths.size() >= snapshot.paths.size())) {
+    return true;
+  }
+  if (!snapshot.Valid()) {
+    if (origin_already_active) return true;
+    SetError(error, "display_topology_snapshot_missing");
+    return false;
+  }
+  auto paths = snapshot.paths;
+  auto modes = snapshot.modes;
+  LONG restored = SetDisplayConfig(
+      static_cast<UINT32>(paths.size()), paths.data(),
+      static_cast<UINT32>(modes.size()), modes.data(),
+      SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES);
+  if (restored != ERROR_SUCCESS) {
+    for (auto& path : paths) {
+      path.flags = DISPLAYCONFIG_PATH_ACTIVE;
+      path.sourceInfo.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
+      path.targetInfo.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
+      path.sourceInfo.statusFlags = 0;
+      path.targetInfo.statusFlags = 0;
+    }
+    restored = SetDisplayConfig(
+        static_cast<UINT32>(paths.size()), paths.data(), 0, nullptr,
+        SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES);
+  }
+  if (restored != ERROR_SUCCESS) {
+    SetError(error,
+             "display_topology_restore_failed:" + std::to_string(restored));
+    return false;
+  }
+  WaitUntil(2000, [&] {
+    return origin_device.empty() ? CaptureDisplayTopology().Valid()
+                                 : DeviceHasCurrentSettings(origin_device);
+  });
+  LOG_INFO("usbmmidd: restored display topology for '{}'", Narrow(origin_device));
+  return true;
+}
+
 bool InstallUsbmmiddDriver(const UsbmmiddPackage& package, std::string* error) {
   if (IsUsbmmiddDriverInstalled()) return true;
   if (package.inf.empty()) {
@@ -585,7 +880,7 @@ bool UnplugUsbmmiddMonitor(const UsbmmiddPackage& package, DWORD timeout_ms,
 }
 
 bool ApplyUsbmmiddDisplayMode(VirtualDisplayMode requested,
-                              std::string* error) {
+                              std::string* error, bool allow_with_physical) {
   std::wstring device;
   for (const auto& adapter : EnumerateUsbmmiddAdapters()) {
     if (adapter.attached_to_desktop) {
@@ -600,7 +895,8 @@ bool ApplyUsbmmiddDisplayMode(VirtualDisplayMode requested,
   // Recheck immediately before changing a mode: a physical monitor can return
   // while the driver is being installed/plugged. A cloned topology could resize
   // that monitor too; the capture owner will retire its fallback instead.
-  if (ValidDisplayMode(QueryAttachedPhysicalDisplayMode())) {
+  if (!allow_with_physical &&
+      ValidDisplayMode(QueryAttachedPhysicalDisplayMode())) {
     SetError(error, "physical_display_present");
     return false;
   }
@@ -636,7 +932,7 @@ bool ApplyUsbmmiddDisplayMode(VirtualDisplayMode requested,
 }
 
 bool ProvisionUsbmmiddDisplay(VirtualDisplayMode mode, int* plugged,
-                              std::string* error) {
+                              std::string* error, bool allow_with_physical) {
   if (plugged != nullptr) *plugged = 0;
   const UsbmmiddPackage package = LocateUsbmmiddPackage();
   if (!package.Available()) {
@@ -644,12 +940,13 @@ bool ProvisionUsbmmiddDisplay(VirtualDisplayMode mode, int* plugged,
     return false;
   }
   if (!InstallUsbmmiddDriver(package, error)) return false;
+  ConfigureUsbmmiddMonitorModes(package);
   if (CountUsbmmiddMonitors() == 0) {
     if (!PlugUsbmmiddMonitor(package, 10 * 1000, error)) return false;
     if (plugged != nullptr) *plugged = 1;
   }
   std::string mode_error;
-  if (!ApplyUsbmmiddDisplayMode(mode, &mode_error)) {
+  if (!ApplyUsbmmiddDisplayMode(mode, &mode_error, allow_with_physical)) {
     LOG_WARN("usbmmidd: keeping the driver default mode, error={}", mode_error);
   }
   return true;

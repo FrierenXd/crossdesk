@@ -11,6 +11,7 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 #include "usbmmidd_policy.h"
 
@@ -38,6 +39,22 @@ struct UsbmmiddStatus {
   std::string package_directory;
 };
 UsbmmiddStatus QueryUsbmmiddStatus();
+// True when this process can provision usbmmidd locally or via session helper.
+bool IsUsbmmiddProvisioningAvailable();
+// Supported virtual display modes to advertise in the remote resolution menu.
+std::vector<VirtualDisplayMode> GetAdvertisedUsbmmiddModes();
+
+struct DisplayTopologySnapshot {
+  std::vector<DISPLAYCONFIG_PATH_INFO> paths;
+  std::vector<DISPLAYCONFIG_MODE_INFO> modes;
+  bool Valid() const { return !paths.empty(); }
+};
+DisplayTopologySnapshot CaptureDisplayTopology();
+bool SwitchTopologyToVirtualDisplay(const std::wstring& replaced_device,
+                                    std::string* error = nullptr);
+bool RestoreDisplayTopology(const DisplayTopologySnapshot& snapshot,
+                            const std::wstring& origin_device,
+                            std::string* error = nullptr);
 
 // Remember an attached display's current pixel mode for GUI/SYSTEM startup.
 // Phantom targets and our own fallback monitor must not overwrite that mode.
@@ -67,14 +84,16 @@ bool UnplugUsbmmiddMonitor(const UsbmmiddPackage& package, DWORD timeout_ms,
                            std::string* error);
 // Applies a temporary mode to usbmmidd only while no physical screen is active.
 // Never persists the virtual resolution in Windows display configuration.
-bool ApplyUsbmmiddDisplayMode(VirtualDisplayMode requested, std::string* error);
+bool ApplyUsbmmiddDisplayMode(VirtualDisplayMode requested, std::string* error,
+                              bool allow_with_physical = false);
 
 // Installs the driver on first use, plugs one monitor when none is attached
 // and applies |mode|. A mode failure is logged but keeps the display.
 // |plugged| receives how many monitors this call plugged (0 when an existing
 // usbmmidd monitor was reused) so the caller can release exactly those.
 bool ProvisionUsbmmiddDisplay(VirtualDisplayMode mode, int* plugged,
-                              std::string* error);
+                              std::string* error,
+                              bool allow_with_physical = false);
 // Unplugs up to |count| usbmmidd monitors, never more than are attached. A
 // monitor plugged by the user or another program is left alone.
 bool ReleaseUsbmmiddDisplays(int count, std::string* error);

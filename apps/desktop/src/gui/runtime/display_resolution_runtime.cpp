@@ -24,7 +24,7 @@ std::mutex native_display_resolution_mutex;
 std::vector<DisplayResolutionInfo> GuiRuntime::QueryHostDisplayResolutions() {
 #ifdef _WIN32
   std::lock_guard lock(native_display_resolution_mutex);
-  return QueryWindowsDisplayResolutions(devices_.display_info_list());
+  return devices_.QueryWindowsDisplayResolutions();
 #elif defined(__APPLE__)
   std::lock_guard lock(native_display_resolution_mutex);
   return QueryMacDisplayResolutions(devices_.display_info_list());
@@ -101,6 +101,28 @@ bool GuiRuntime::ApplyHostDisplayResolution(const DisplayResolutionChange &chang
   std::lock_guard lock(native_display_resolution_mutex);
 #ifdef _WIN32
   if (!IsCurrentSessionUserDesktopActive()) return false;
+  bool matches_override = false;
+  const bool override_supports_native =
+      devices_.WindowsVirtualDisplayOverrideSupportsNativeMode(
+          change, &matches_override);
+  if (matches_override) {
+    if (override_supports_native) {
+      if (!devices_.ReleaseWindowsVirtualDisplayOverride()) return false;
+      const auto restored_displays = devices_.display_info_list();
+      return display_resolution_restoration_.Apply(
+          change.display_key,
+          [&] {
+            return CaptureWindowsDisplayResolution(restored_displays, change);
+          },
+          [&] {
+            return ApplyWindowsDisplayResolution(restored_displays, change);
+          });
+    }
+    return devices_.ActivateWindowsVirtualDisplayForResolution(displays, change);
+  }
+  if (!WindowsDisplayNativelySupportsResolution(displays, change)) {
+    return devices_.ActivateWindowsVirtualDisplayForResolution(displays, change);
+  }
   return display_resolution_restoration_.Apply(change.display_key,
       [&] { return CaptureWindowsDisplayResolution(displays, change); },
       [&] { return ApplyWindowsDisplayResolution(displays, change); });
@@ -121,7 +143,12 @@ void GuiRuntime::RestoreHostDisplayResolutions(bool force) {
   const auto epoch = display_resolution_epoch_.load();
   const bool disconnected = epoch != handled_display_resolution_epoch_;
   handled_display_resolution_epoch_ = epoch;
-  if (display_resolution_restoration_.Empty())
+#ifdef _WIN32
+  const bool has_virtual_override = devices_.HasWindowsVirtualDisplayOverride();
+#else
+  const bool has_virtual_override = false;
+#endif
+  if (display_resolution_restoration_.Empty() && !has_virtual_override)
     return;
   const auto now = SDL_GetTicks();
   // A disconnect boundary must survive a rapid reconnect. Otherwise retry
@@ -135,11 +162,19 @@ void GuiRuntime::RestoreHostDisplayResolutions(bool force) {
 #ifdef _WIN32
   if (!IsCurrentSessionUserDesktopActive())
     return;
+  if (has_virtual_override) {
+    if (devices_.ReleaseWindowsVirtualDisplayOverride())
+      LOG_INFO("Released virtual display override after remote control");
+    else if (disconnected || force)
+      LOG_WARN("Could not release virtual display override; will retry while idle");
+  }
 #endif
-  if (display_resolution_restoration_.RestoreAll())
-    LOG_INFO("Restored original display modes after remote control");
-  else if (disconnected || force)
-    LOG_WARN("Could not restore every display mode; will retry while idle");
+  if (!display_resolution_restoration_.Empty()) {
+    if (display_resolution_restoration_.RestoreAll())
+      LOG_INFO("Restored original display modes after remote control");
+    else if (disconnected || force)
+      LOG_WARN("Could not restore every display mode; will retry while idle");
+  }
   next_display_resolution_poll_ = 0;
 }
 

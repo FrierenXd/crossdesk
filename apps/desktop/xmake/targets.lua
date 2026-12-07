@@ -238,6 +238,12 @@ function setup_targets()
         add_includedirs("apps/desktop/src")
         add_files("apps/desktop/tests/windows_unattended_policy_test.cpp")
 
+    target("virtual_display_resolution_policy_test")
+        set_kind("binary")
+        set_default(false)
+        add_includedirs("apps/desktop/src", "libs/wire/include")
+        add_files("apps/desktop/tests/virtual_display_resolution_policy_test.cpp")
+
     target("windows_mouse_controller_safety_test")
         set_kind("binary")
         set_default(false)

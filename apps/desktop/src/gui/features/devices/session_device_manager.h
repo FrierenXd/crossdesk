@@ -112,6 +112,16 @@ public:
   std::vector<DisplayInfo> display_info_list() const;
   // The same snapshot in the wire's host information form.
   std::vector<HostDisplay> host_display_list() const;
+#ifdef _WIN32
+  std::vector<DisplayResolutionInfo> QueryWindowsDisplayResolutions() const;
+  bool HasWindowsVirtualDisplayOverride() const;
+  bool WindowsVirtualDisplayOverrideSupportsNativeMode(
+      const DisplayResolutionChange &change, bool *matches_override) const;
+  bool ActivateWindowsVirtualDisplayForResolution(
+      const std::vector<DisplayInfo> &displays,
+      const DisplayResolutionChange &change);
+  bool ReleaseWindowsVirtualDisplayOverride();
+#endif
 
 private:
   int InitializeAudioOutput();
@@ -150,6 +160,17 @@ private:
   // Guards display_info_list_ (UI thread writes, transport threads read).
   mutable std::mutex display_info_mutex_;
   std::vector<DisplayInfo> display_info_list_;
+#ifdef _WIN32
+  struct WindowsVirtualOverrideCache {
+    bool active = false;
+    int slot = -1;
+    std::string origin_key;
+    std::wstring virtual_device;
+    std::vector<DisplayResolution> origin_modes;
+  };
+  WindowsVirtualOverrideCache windows_virtual_override_;
+  void RefreshWindowsVirtualOverrideCache();
+#endif
   std::atomic<size_t> registered_display_stream_count_{0};
   CapturedKeyboardQueue captured_keyboard_inputs_;
   std::atomic<unsigned> fullscreen_toggles_{0};

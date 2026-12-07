@@ -67,10 +67,18 @@ CDVirtualDisplay* CreateDisplay() {
     NSMutableArray* modes = [NSMutableArray array];
     NSMutableArray* standardModes = [NSMutableArray array];
     // Keep 1080p60 first as the preferred mode.
-    for (NSUInteger width : {1920u, kMaxDisplayWidth, 2560u, 1600u, 1280u}) {
+    struct VirtualModeSize {
+      NSUInteger width;
+      NSUInteger height;
+    };
+    const VirtualModeSize sizes[] = {
+        {1920, 1080}, {kMaxDisplayWidth, 2160}, {2560, 1600}, {2560, 1440},
+        {1920, 1200}, {1600, 900},              {1440, 900},  {1280, 720},
+    };
+    for (const auto& size : sizes) {
       for (int refresh : {60, 120, 144}) {
         CDVirtualDisplayMode* mode = [(CDVirtualDisplayMode*)[mode_class alloc]
-            initWithWidth:width height:width * 9 / 16 refreshRate:refresh];
+            initWithWidth:size.width height:size.height refreshRate:refresh];
         if (mode) {
           [modes addObject:mode];
           if (refresh == 60) [standardModes addObject:mode];

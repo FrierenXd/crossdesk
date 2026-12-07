@@ -22,7 +22,9 @@
 #endif
 #ifdef _WIN32
 #include <nlohmann/json.hpp>
+#include "platform/windows/screen_capturer/display_resolution_win.h"
 #include "platform/windows/screen_capturer/screen_capturer_win.h"
+#include "platform/windows/virtual_display/usbmmidd_virtual_display.h"
 #include "service_host.h"
 #endif
 
@@ -354,6 +356,9 @@ int SessionDeviceManager::StopScreenCapturer() {
   if (screen_capturer_) {
     LOG_INFO("Stop screen capturer");
     const int ret = screen_capturer_->Stop();
+#ifdef _WIN32
+    RefreshWindowsVirtualOverrideCache();
+#endif
     if (ret != 0) {
       LOG_WARN("Screen capturer stop failed: {}", ret);
       return ret;
@@ -449,6 +454,17 @@ bool SessionDeviceManager::SyncDisplayInfo() {
   if (!screen_capturer_) return false;
   auto displays = screen_capturer_->GetDisplayInfoList();
   if (displays.empty()) return false;
+#ifdef _WIN32
+  WindowsVirtualOverrideCache latest_override;
+  if (const auto *windows = dynamic_cast<ScreenCapturerWin *>(screen_capturer_)) {
+    const auto info = windows->GetVirtualDisplayOverrideInfo();
+    latest_override.active = info.active;
+    latest_override.slot = info.slot;
+    latest_override.origin_key = info.origin_key;
+    latest_override.virtual_device = info.virtual_device;
+    latest_override.origin_modes = info.origin_modes;
+  }
+#endif
   // Called every UI tick; replace the shared list only when geometry actually
   // changed so readers on other threads rarely contend for the lock.
   bool changed = false;
@@ -457,6 +473,9 @@ bool SessionDeviceManager::SyncDisplayInfo() {
 #endif
   {
     std::lock_guard<std::mutex> lock(display_info_mutex_);
+#ifdef _WIN32
+    windows_virtual_override_ = std::move(latest_override);
+#endif
     changed = displays != display_info_list_;
     if (changed) {
 #ifdef __APPLE__
@@ -991,6 +1010,91 @@ std::vector<HostDisplay> SessionDeviceManager::host_display_list() const {
   return displays;
 }
 
+#ifdef _WIN32
+void SessionDeviceManager::RefreshWindowsVirtualOverrideCache() {
+  WindowsVirtualOverrideCache latest;
+  if (const auto *windows = dynamic_cast<ScreenCapturerWin *>(screen_capturer_)) {
+    const auto info = windows->GetVirtualDisplayOverrideInfo();
+    latest.active = info.active;
+    latest.slot = info.slot;
+    latest.origin_key = info.origin_key;
+    latest.virtual_device = info.virtual_device;
+    latest.origin_modes = info.origin_modes;
+  }
+  std::lock_guard<std::mutex> lock(display_info_mutex_);
+  windows_virtual_override_ = std::move(latest);
+}
+
+std::vector<DisplayResolutionInfo>
+SessionDeviceManager::QueryWindowsDisplayResolutions() const {
+  std::vector<DisplayInfo> displays;
+  WindowsVirtualOverrideCache cached;
+  {
+    std::lock_guard<std::mutex> lock(display_info_mutex_);
+    displays = display_info_list_;
+    cached = windows_virtual_override_;
+  }
+  WindowsVirtualDisplayOverrideInfo override_info;
+  override_info.active = cached.active;
+  override_info.slot = cached.slot;
+  override_info.origin_key = cached.origin_key;
+  override_info.virtual_device = cached.virtual_device;
+  override_info.origin_modes = cached.origin_modes;
+
+  std::vector<DisplayResolution> virtual_modes;
+  for (const auto &mode : GetAdvertisedUsbmmiddModes()) {
+    virtual_modes.push_back({mode.width, mode.height});
+  }
+  return crossdesk::QueryWindowsDisplayResolutions(
+      displays, override_info.active ? &override_info : nullptr, virtual_modes);
+}
+
+bool SessionDeviceManager::HasWindowsVirtualDisplayOverride() const {
+  std::lock_guard<std::mutex> lock(display_info_mutex_);
+  return windows_virtual_override_.active;
+}
+
+bool SessionDeviceManager::WindowsVirtualDisplayOverrideSupportsNativeMode(
+    const DisplayResolutionChange &change, bool *matches_override) const {
+  if (matches_override) *matches_override = false;
+  std::lock_guard<std::mutex> lock(display_info_mutex_);
+  if (!windows_virtual_override_.active ||
+      windows_virtual_override_.slot != change.display_id ||
+      windows_virtual_override_.origin_key != change.display_key) {
+    return false;
+  }
+  if (matches_override) *matches_override = true;
+  return std::find(windows_virtual_override_.origin_modes.begin(),
+                   windows_virtual_override_.origin_modes.end(),
+                   change.resolution) !=
+         windows_virtual_override_.origin_modes.end();
+}
+
+bool SessionDeviceManager::ActivateWindowsVirtualDisplayForResolution(
+    const std::vector<DisplayInfo> &displays,
+    const DisplayResolutionChange &change) {
+  auto *windows = dynamic_cast<ScreenCapturerWin *>(screen_capturer_);
+  if (!windows) return false;
+  const bool ok = windows->ActivateVirtualDisplayForResolution(displays, change);
+  RefreshWindowsVirtualOverrideCache();
+  SyncDisplayInfo();
+  return ok;
+}
+
+bool SessionDeviceManager::ReleaseWindowsVirtualDisplayOverride() {
+  auto *windows = dynamic_cast<ScreenCapturerWin *>(screen_capturer_);
+  if (!windows) {
+    std::lock_guard<std::mutex> lock(display_info_mutex_);
+    windows_virtual_override_ = {};
+    return true;
+  }
+  const bool ok = windows->ReleaseVirtualDisplayForResolution();
+  RefreshWindowsVirtualOverrideCache();
+  SyncDisplayInfo();
+  return ok;
+}
+#endif
+
 void SessionDeviceManager::DestroyDevices() {
   owner_.screen_capturer_is_started_ = false;
 #ifdef _WIN32
@@ -1004,6 +1108,12 @@ void SessionDeviceManager::DestroyDevices() {
     delete screen_capturer_;
     screen_capturer_ = nullptr;
   }
+#ifdef _WIN32
+  {
+    std::lock_guard<std::mutex> lock(display_info_mutex_);
+    windows_virtual_override_ = {};
+  }
+#endif
 #ifdef __APPLE__
   headless_display_.Release();
 #endif

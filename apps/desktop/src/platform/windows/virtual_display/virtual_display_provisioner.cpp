@@ -141,6 +141,7 @@ bool WaitForDisplayPresence(DWORD timeout_ms,
 }  // namespace
 
 bool VirtualDisplayProvisioner::AcquireViaHelper(VirtualDisplayMode mode,
+                                                 bool allow_with_physical,
                                                  std::string* error,
                                                  bool* helper_reachable) {
   *helper_reachable = false;
@@ -166,7 +167,7 @@ bool VirtualDisplayProvisioner::AcquireViaHelper(VirtualDisplayMode mode,
       return false;
   }
   Json json;
-  if (!QueryHelper(pipe, BuildVirtualDisplayPlugCommand(mode),
+  if (!QueryHelper(pipe, BuildVirtualDisplayPlugCommand(mode, allow_with_physical),
                    kHelperCommandTimeoutMs, &json, error)) {
     return false;
   }
@@ -185,16 +186,19 @@ bool VirtualDisplayProvisioner::AcquireViaHelper(VirtualDisplayMode mode,
 }
 
 bool VirtualDisplayProvisioner::AcquireLocally(VirtualDisplayMode mode,
+                                               bool allow_with_physical,
                                                std::string* error) {
   if (!LocateUsbmmiddPackage().Available()) {
     *error = "usbmmidd_package_missing";
     return false;
   }
-  return ProvisionUsbmmiddDisplay(mode, &plugged_locally_, error);
+  return ProvisionUsbmmiddDisplay(mode, &plugged_locally_, error,
+                                  allow_with_physical);
 }
 
 bool VirtualDisplayProvisioner::Acquire(VirtualDisplayMode mode,
-                                        std::string* error) {
+                                        std::string* error,
+                                        bool allow_with_physical) {
   std::string local_error;
   if (error == nullptr) error = &local_error;
   if (Cancelled()) {
@@ -202,7 +206,9 @@ bool VirtualDisplayProvisioner::Acquire(VirtualDisplayMode mode,
     return false;
   }
   if (active_.load(std::memory_order_relaxed)) {
-    if (CountUsbmmiddMonitors() > 0) return ApplyUsbmmiddDisplayMode(mode, error);
+    if (CountUsbmmiddMonitors() > 0) {
+      return ApplyUsbmmiddDisplayMode(mode, error, allow_with_physical);
+    }
     // Windows can remove a boot-time target while restoring display topology.
     // The old ownership count no longer describes any attached monitor.
     LOG_WARN("Virtual display target disappeared; recreating it");
@@ -217,15 +223,15 @@ bool VirtualDisplayProvisioner::Acquire(VirtualDisplayMode mode,
     // A user-token helper cannot inspect/authorize a SYSTEM caller. SYSTEM
     // and elevated GUI hosts already have the rights required by the driver.
     LOG_INFO("Virtual display: provisioning with this host's administrator/SYSTEM token");
-    ok = AcquireLocally(mode, error);
+    ok = AcquireLocally(mode, allow_with_physical, error);
     via_helper_ = false;
   } else {
-    ok = AcquireViaHelper(mode, error, &helper_reachable);
+    ok = AcquireViaHelper(mode, allow_with_physical, error, &helper_reachable);
     via_helper_ = ok;
     if (!ok && !helper_reachable && *error != "cancelled") {
       LOG_INFO("Virtual display: session helper unreachable ({}), trying in-process provisioning", *error);
       error->clear();
-      ok = AcquireLocally(mode, error);
+      ok = AcquireLocally(mode, allow_with_physical, error);
     }
   }
   if (!ok) {

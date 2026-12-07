@@ -108,13 +108,41 @@ inline bool ApplyWindowsResolutionMode(const wchar_t *device,
 
 inline bool WindowsResolutionDeviceKey(const std::wstring &device,
                                        std::string &key) {
+  if (device.empty())
+    return false;
   DISPLAY_DEVICEW target{};
   target.cb = sizeof(target);
-  if (!EnumDisplayDevicesW(device.c_str(), 0, &target,
-                           EDD_GET_DEVICE_INTERFACE_NAME) ||
-      !target.DeviceID[0])
-    return false;
-  key = WideToUtf8(device) + "|" + WideToUtf8(target.DeviceID);
+  if (EnumDisplayDevicesW(device.c_str(), 0, &target,
+                          EDD_GET_DEVICE_INTERFACE_NAME) &&
+      target.DeviceID[0]) {
+    key = WideToUtf8(device) + "|" + WideToUtf8(target.DeviceID);
+    return true;
+  }
+  target = {};
+  target.cb = sizeof(target);
+  if (EnumDisplayDevicesW(device.c_str(), 0, &target, 0) &&
+      target.DeviceID[0]) {
+    key = WideToUtf8(device) + "|" + WideToUtf8(target.DeviceID);
+    return true;
+  }
+  for (DWORD index = 0; index < 256; ++index) {
+    DISPLAY_DEVICEW adapter{};
+    adapter.cb = sizeof(adapter);
+    if (!EnumDisplayDevicesW(nullptr, index, &adapter, 0))
+      break;
+    if (_wcsicmp(adapter.DeviceName, device.c_str()) != 0)
+      continue;
+    if (adapter.DeviceID[0]) {
+      key = WideToUtf8(device) + "|adapter:" + WideToUtf8(adapter.DeviceID);
+      return true;
+    }
+    if (adapter.DeviceString[0]) {
+      key = WideToUtf8(device) + "|adapter:" + WideToUtf8(adapter.DeviceString);
+      return true;
+    }
+    break;
+  }
+  key = WideToUtf8(device) + "|headless";
   return true;
 }
 
@@ -199,14 +227,82 @@ inline std::function<bool()> CaptureWindowsDisplayResolution(
   };
 }
 
+struct WindowsVirtualDisplayOverrideInfo {
+  bool active = false;
+  int slot = -1;
+  std::string origin_key;
+  std::wstring origin_device;
+  std::wstring virtual_device;
+  std::vector<DisplayResolution> origin_modes;
+};
+
+inline std::vector<DisplayResolution>
+WindowsDisplayNativeModes(const std::wstring &device,
+                          const WindowsResolutionApi &api = {}) {
+  DEVMODEW current{};
+  current.dmSize = sizeof(current);
+  if (device.empty() ||
+      !api.enumerate(device.c_str(), ENUM_CURRENT_SETTINGS, &current))
+    return {};
+  std::vector<DisplayResolution> modes;
+  for (const auto &mode : WindowsResolutionModes(device.c_str(), current, api))
+    modes.push_back({int(mode.dmPelsWidth), int(mode.dmPelsHeight)});
+  return modes;
+}
+
+inline bool WindowsDisplayNativelySupportsResolution(
+    const std::vector<DisplayInfo> &displays,
+    const DisplayResolutionChange &change,
+    const WindowsResolutionApi &api = {}) {
+  if (change.display_id < 0 || change.display_id >= int(displays.size()))
+    return false;
+  std::wstring device;
+  std::string key;
+  if (!ResolveWindowsResolutionDisplay(displays[change.display_id], device,
+                                       key) ||
+      key != change.display_key)
+    return false;
+  const auto native_modes = WindowsDisplayNativeModes(device, api);
+  return std::find(native_modes.begin(), native_modes.end(),
+                   change.resolution) != native_modes.end();
+}
+
 inline std::vector<DisplayResolutionInfo>
-QueryWindowsDisplayResolutions(const std::vector<DisplayInfo> &displays) {
+QueryWindowsDisplayResolutions(
+    const std::vector<DisplayInfo> &displays,
+    const WindowsVirtualDisplayOverrideInfo *override_info = nullptr,
+    const std::vector<DisplayResolution> &virtual_modes = {}) {
   std::vector<DisplayResolutionInfo> result;
   for (int index = 0;
        index < int(displays.size()) && index < kMaxResolutionDisplays;
        ++index) {
     DisplayResolutionInfo info;
     info.display_id = index;
+    if (override_info && override_info->active &&
+        override_info->slot == index &&
+        !override_info->origin_key.empty() &&
+        !override_info->virtual_device.empty()) {
+      DEVMODEW current{};
+      current.dmSize = sizeof(current);
+      if (!EnumDisplaySettingsW(override_info->virtual_device.c_str(),
+                                ENUM_CURRENT_SETTINGS, &current))
+        continue;
+      info.display_key = override_info->origin_key;
+      info.current = {int(current.dmPelsWidth), int(current.dmPelsHeight)};
+      if (!ValidDisplayResolution(info.current))
+        continue;
+      std::vector<DisplayResolution> live_virtual_modes;
+      for (const auto &mode :
+           WindowsResolutionModes(override_info->virtual_device.c_str(),
+                                  current))
+        live_virtual_modes.push_back(
+            {int(mode.dmPelsWidth), int(mode.dmPelsHeight)});
+      info.modes =
+          MergeDisplayResolutions(live_virtual_modes, override_info->origin_modes);
+      info.modes = MergeDisplayResolutions(info.modes, {info.current});
+      result.push_back(std::move(info));
+      continue;
+    }
     std::wstring device;
     if (!ResolveWindowsResolutionDisplay(displays[index], device,
                                          info.display_key))
@@ -218,8 +314,11 @@ QueryWindowsDisplayResolutions(const std::vector<DisplayInfo> &displays) {
     info.current = {int(current.dmPelsWidth), int(current.dmPelsHeight)};
     if (!ValidDisplayResolution(info.current))
       continue;
+    std::vector<DisplayResolution> native_modes;
     for (const auto &mode : WindowsResolutionModes(device.c_str(), current))
-      info.modes.push_back({int(mode.dmPelsWidth), int(mode.dmPelsHeight)});
+      native_modes.push_back({int(mode.dmPelsWidth), int(mode.dmPelsHeight)});
+    info.modes = MergeDisplayResolutions(native_modes, virtual_modes);
+    info.modes = MergeDisplayResolutions(info.modes, {info.current});
     result.push_back(std::move(info));
   }
   return result;

@@ -28,7 +28,8 @@ class VirtualDisplayProvisioner {
   VirtualDisplayProvisioner& operator=(const VirtualDisplayProvisioner&) =
       delete;
 
-  bool Acquire(VirtualDisplayMode mode, std::string* error);
+  bool Acquire(VirtualDisplayMode mode, std::string* error,
+               bool allow_with_physical = false);
   // Owner calls this before launching an Acquire worker. Clearing cancellation
   // inside the worker would lose a Stop() racing with thread startup.
   void PrepareAcquire() { cancel_.store(false, std::memory_order_relaxed); }
@@ -45,9 +46,10 @@ class VirtualDisplayProvisioner {
 
  private:
   // |helper_reachable| tells the caller whether a local fallback makes sense.
-  bool AcquireViaHelper(VirtualDisplayMode mode, std::string* error,
-                        bool* helper_reachable);
-  bool AcquireLocally(VirtualDisplayMode mode, std::string* error);
+  bool AcquireViaHelper(VirtualDisplayMode mode, bool allow_with_physical,
+                        std::string* error, bool* helper_reachable);
+  bool AcquireLocally(VirtualDisplayMode mode, bool allow_with_physical,
+                      std::string* error);
   bool Cancelled() const { return cancel_.load(std::memory_order_relaxed); }
 
   // Acquire/Release run on the owner's provisioning worker; active() and

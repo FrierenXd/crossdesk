@@ -23,6 +23,8 @@
 #include "screen_capture_method.h"
 #include "privacy_controller.h"
 // Relative: platform include directories stay private to the capture target.
+#include "display_resolution_win.h"
+#include "../virtual_display/usbmmidd_virtual_display.h"
 #include "../virtual_display/virtual_display_provisioner.h"
 #include "../service/shared_capture_configuration.h"
 #include "headless_recovery.h"
@@ -65,6 +67,12 @@ class ScreenCapturerWin : public ScreenCapturer {
   void SetPrivacyController(PrivacyController* privacy) override { privacy_ = privacy; }
   // Set before Init(), while capture is stopped.
   void SetUnattendedHost(bool enabled) { unattended_host_ = enabled; }
+  WindowsVirtualDisplayOverrideInfo GetVirtualDisplayOverrideInfo() const;
+  bool HasVirtualDisplayOverride() const;
+  bool ActivateVirtualDisplayForResolution(
+      const std::vector<DisplayInfo>& displays,
+      const DisplayResolutionChange& change);
+  bool ReleaseVirtualDisplayForResolution();
   // Query synchronously inside the frame callback, on the delivering thread.
   // This describes the actual frame, independently of service status polling.
   static bool CurrentFrameIsFromSecureDesktop();
@@ -75,10 +83,16 @@ class ScreenCapturerWin : public ScreenCapturer {
   std::unique_ptr<ScreenCapturer> impl_;
   // Serializes backend replacement (secure-desktop recovery runs on the
   // management thread) against the public entry points that dereference it.
-  // Lock order: impl_mutex_ before alias_mutex_; never the reverse.
+  // Lock order: capture_management_mutex_ -> impl_mutex_ -> alias_mutex_ ->
+  // virtual_override_mutex_; never the reverse.
+  std::mutex capture_management_mutex_;
   std::mutex impl_mutex_;
+  mutable std::mutex virtual_override_mutex_;
+  WindowsVirtualDisplayOverrideInfo virtual_resolution_override_;
+  DisplayTopologySnapshot virtual_override_topology_;
   bool unattended_host_ = false;
   bool PrepareUnattendedDisplay();
+  bool ReleaseVirtualDisplayForResolutionLocked();
   void UpdateNativeCursor(ScreenCapturer* backend);
   void ReleaseNativeCursor();
   std::unique_ptr<PrivacyCursorGuard> native_cursor_guard_;

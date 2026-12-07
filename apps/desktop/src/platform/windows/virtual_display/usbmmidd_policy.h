@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdlib>
+#include <cwchar>
 #include <cwctype>
 #include <string>
 #include <vector>
@@ -26,6 +27,9 @@ inline constexpr wchar_t kUsbmmiddHardwareId[] = L"usbmmidd";
 inline constexpr wchar_t kUsbmmiddInstallMarkerKey[] = L"SOFTWARE\\CrossDesk";
 inline constexpr wchar_t kUsbmmiddInstallMarkerValue[] =
     L"UsbmmiddDriverInstalled";
+inline constexpr wchar_t kUsbmmiddMonitorsRegistryKey[] =
+    L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\WUDF\\Services\\"
+    L"usbmmIdd\\Parameters\\Monitors";
 inline constexpr wchar_t kUsbmmiddAdapterDescription[] =
     L"USB Mobile Monitor Virtual Display";
 #if defined(_WIN64)
@@ -60,6 +64,31 @@ struct VirtualDisplayMode {
 };
 
 inline constexpr VirtualDisplayMode kDefaultVirtualDisplayMode{1920, 1080};
+inline constexpr VirtualDisplayMode kDefaultUsbmmiddSupportedModes[] = {
+    {3840, 2160}, {2560, 1600}, {2560, 1440}, {1920, 1200}, {1920, 1080},
+    {1600, 900},  {1440, 900},  {1360, 768},  {1280, 720},  {1024, 768},
+};
+
+inline bool ParseVirtualDisplayModeString(const std::wstring& value,
+                                          VirtualDisplayMode* mode) {
+  if (mode == nullptr || value.empty()) return false;
+  const size_t separator = value.find(L',');
+  if (separator == std::wstring::npos || separator == 0 ||
+      separator + 1 >= value.size()) {
+    return false;
+  }
+  wchar_t* end = nullptr;
+  const long width = std::wcstol(value.c_str(), &end, 10);
+  if (end != value.c_str() + separator) return false;
+  const long height = std::wcstol(value.c_str() + separator + 1, &end, 10);
+  if (end == nullptr || *end != L'\0') return false;
+  if (width <= 0 || height <= 0 || width > 16384 || height > 16384) {
+    return false;
+  }
+  mode->width = static_cast<int>(width);
+  mode->height = static_cast<int>(height);
+  return true;
+}
 
 inline bool ContainsCaseInsensitive(const std::wstring& haystack,
                                     const std::wstring& needle) {
@@ -115,18 +144,33 @@ inline bool ChooseVirtualDisplayMode(
   return false;
 }
 
-// "virtual-display-plug:1920x1080"
-inline std::string BuildVirtualDisplayPlugCommand(VirtualDisplayMode mode) {
-  return std::string(kCrossDeskVirtualDisplayPlugCommandPrefix) +
-         std::to_string(mode.width) + "x" + std::to_string(mode.height);
+// "virtual-display-plug:1920x1080" or "virtual-display-plug:1920x1080:force"
+inline std::string BuildVirtualDisplayPlugCommand(
+    VirtualDisplayMode mode, bool allow_with_physical = false) {
+  std::string command = std::string(kCrossDeskVirtualDisplayPlugCommandPrefix) +
+                        std::to_string(mode.width) + "x" +
+                        std::to_string(mode.height);
+  if (allow_with_physical) command += ":force";
+  return command;
 }
 
-inline bool ParseVirtualDisplayPlugCommand(const std::string& command,
-                                           VirtualDisplayMode* mode) {
+inline bool ParseVirtualDisplayPlugCommand(
+    const std::string& command, VirtualDisplayMode* mode,
+    bool* allow_with_physical = nullptr) {
   if (mode == nullptr) return false;
+  if (allow_with_physical != nullptr) *allow_with_physical = false;
   const std::string prefix(kCrossDeskVirtualDisplayPlugCommandPrefix);
   if (command.rfind(prefix, 0) != 0) return false;
-  const std::string payload = command.substr(prefix.size());
+  std::string payload = command.substr(prefix.size());
+  bool force = false;
+  constexpr char kForceSuffix[] = ":force";
+  constexpr size_t kForceSuffixLen = sizeof(kForceSuffix) - 1;
+  if (payload.size() > kForceSuffixLen &&
+      payload.compare(payload.size() - kForceSuffixLen, kForceSuffixLen,
+                      kForceSuffix) == 0) {
+    force = true;
+    payload.resize(payload.size() - kForceSuffixLen);
+  }
   const size_t separator = payload.find('x');
   if (separator == std::string::npos || separator == 0 ||
       separator + 1 >= payload.size()) {
@@ -140,6 +184,7 @@ inline bool ParseVirtualDisplayPlugCommand(const std::string& command,
   if (width <= 0 || height <= 0 || width > 16384 || height > 16384) return false;
   mode->width = static_cast<int>(width);
   mode->height = static_cast<int>(height);
+  if (allow_with_physical != nullptr) *allow_with_physical = force;
   return true;
 }
 
