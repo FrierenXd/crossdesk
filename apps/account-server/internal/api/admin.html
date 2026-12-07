@@ -2,288 +2,1870 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>ufreedesk 账号与设备管理后台</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%231D4ED8'/%3E%3Cstop offset='0.52' stop-color='%232563EB'/%3E%3Cstop offset='1' stop-color='%2306B6D4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M20 17v18.5a12 12 0 0 0 24 0V28' fill='none' stroke='%23fff' stroke-width='9' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='44' cy='16.5' r='5.4' fill='%23BAF3FF'/%3E%3Ccircle cx='44' cy='16.5' r='3' fill='%23fff'/%3E%3C/svg%3E" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>CrossDesk 管理控制台</title>
   <style>
-    :root { --bg: #f5f7fb; --card: #ffffff; --text: #1b2430; --muted: #64748b; --border: #e2e8f0; --accent: #2563eb; --danger: #dc2626; --ok: #16a34a; }
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-subtle: #f8fafc;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --ink: #0f172a;
+      --ink-secondary: #334155;
+      --muted: #64748b;
+      --sidebar-bg: #0f172a;
+      --sidebar-hover: rgba(255, 255, 255, 0.06);
+      --sidebar-active: rgba(59, 130, 246, 0.18);
+      --sidebar-border: rgba(148, 163, 184, 0.14);
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --danger: #dc2626;
+      --danger-hover: #b91c1c;
+      --danger-soft: #fef2f2;
+      --ok: #16a34a;
+      --ok-soft: #dcfce7;
+      --ok-ink: #166534;
+      --warn: #d97706;
+      --warn-soft: #fef3c7;
+      --warn-ink: #92400e;
+      --info-soft: #dbeafe;
+      --info-ink: #1e40af;
+      --radius: 12px;
+      --radius-sm: 8px;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+      --shadow-lg: 0 20px 50px rgba(15, 23, 42, 0.22);
+      --sidebar-w: 248px;
+      --topbar-h: 62px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    }
+
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); }
-    header { background: var(--card); border-bottom: 1px solid var(--border); padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; }
-    header h1 { margin: 0; font-size: 17px; }
-    .wrap { max-width: 1080px; margin: 24px auto; padding: 0 16px; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 18px; margin-bottom: 18px; }
-    .login-box { max-width: 380px; margin: 72px auto; }
-    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-    .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; flex: 1; min-width: 150px; }
-    label { font-size: 12px; color: var(--muted); }
-    input, select { padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 14px; background: #fff; }
-    textarea { padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; background: #fff; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; width: 100%; resize: vertical; }
-    button { padding: 8px 14px; border: none; border-radius: 6px; background: var(--accent); color: #fff; font-size: 13px; cursor: pointer; font-weight: 500; }
-    button.secondary { background: #e2e8f0; color: var(--text); }
-    button.danger { background: var(--danger); color: #fff; }
-    button.sm { padding: 4px 9px; font-size: 12px; }
-    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
-    .tab { background: #e2e8f0; color: var(--text); }
-    .tab.active { background: var(--accent); color: #fff; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { padding: 9px 8px; border-bottom: 1px solid var(--border); text-align: left; }
-    th { color: var(--muted); font-weight: 600; font-size: 12px; }
-    .badge { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
-    .badge.ok { background: #dcfce7; color: #166534; }
-    .badge.warn { background: #fef3c7; color: #92400e; }
-    .badge.off { background: #fee2e2; color: #991b1b; }
-    .badge.info { background: #dbeafe; color: #1e40af; }
-    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .msg { padding: 10px 12px; border-radius: 6px; margin-bottom: 12px; font-size: 13px; display: none; }
-    .msg.err { display: block; background: #fee2e2; color: #991b1b; }
-    .msg.ok { display: block; background: #dcfce7; color: #166534; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
     .hidden { display: none !important; }
+    .mono { font-family: var(--mono); font-size: 12.5px; }
+    .muted { color: var(--muted); }
+    .text-right { text-align: right; }
+    .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* ========== Login Screen ========== */
+    .login-screen {
+      min-height: 100vh;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background:
+        radial-gradient(900px 500px at 15% 15%, rgba(37, 99, 235, 0.14), transparent 60%),
+        radial-gradient(800px 500px at 85% 85%, rgba(14, 165, 233, 0.12), transparent 60%),
+        #0b1120;
+    }
+    .login-card {
+      width: 100%;
+      max-width: 420px;
+      background: #ffffff;
+      border-radius: 16px;
+      padding: 36px 32px 32px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .login-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    .brand-mark {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #2563eb, #0284c7);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 16px;
+      letter-spacing: -0.5px;
+      flex-shrink: 0;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.32);
+    }
+    .login-brand h1 { margin: 0; font-size: 20px; font-weight: 700; color: var(--ink); }
+    .login-brand p { margin: 2px 0 0; font-size: 12.5px; color: var(--muted); }
+    .login-card .field { margin-bottom: 16px; }
+    .login-card .btn-primary { width: 100%; height: 42px; font-size: 14.5px; margin-top: 6px; }
+    .login-error {
+      margin-top: 14px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: var(--danger-soft);
+      color: var(--danger);
+      font-size: 13px;
+      border: 1px solid #fecaca;
+    }
+
+    /* ========== Full-Width Console Shell ========== */
+    .console-shell {
+      display: grid;
+      grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+      min-height: 100vh;
+      width: 100%;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      background: var(--sidebar-bg);
+      color: #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--sidebar-border);
+      z-index: 40;
+      overflow-y: auto;
+    }
+    .sidebar-brand {
+      height: var(--topbar-h);
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      border-bottom: 1px solid var(--sidebar-border);
+      flex-shrink: 0;
+    }
+    .sidebar-brand .brand-mark { width: 34px; height: 34px; font-size: 14px; border-radius: 9px; }
+    .sidebar-brand-text { min-width: 0; }
+    .sidebar-brand-title { font-size: 15px; font-weight: 700; color: #f8fafc; line-height: 1.2; }
+    .sidebar-brand-sub { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+
+    .sidebar-nav {
+      flex: 1;
+      padding: 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .nav-group-title {
+      padding: 0 10px 6px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #64748b;
+    }
+    .nav-list { display: flex; flex-direction: column; gap: 4px; }
+    .nav-item {
+      width: 100%;
+      border: 0;
+      background: transparent;
+      color: #cbd5e1;
+      padding: 10px 12px;
+      border-radius: 9px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13.5px;
+      font-weight: 500;
+      text-align: left;
+      transition: background 0.14s, color 0.14s;
+    }
+    .nav-item:hover { background: var(--sidebar-hover); color: #f8fafc; }
+    .nav-item.active {
+      background: var(--sidebar-active);
+      color: #ffffff;
+      font-weight: 600;
+      box-shadow: inset 3px 0 0 #3b82f6;
+    }
+    .nav-icon {
+      width: 18px;
+      height: 18px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0.85;
+      flex-shrink: 0;
+    }
+    .nav-item.active .nav-icon { opacity: 1; color: #60a5fa; }
+    .nav-label { flex: 1; min-width: 0; }
+    .nav-pill {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.16);
+      color: #cbd5e1;
+      font-variant-numeric: tabular-nums;
+    }
+    .nav-item.active .nav-pill {
+      background: rgba(59, 130, 246, 0.35);
+      color: #eff6ff;
+    }
+
+    .sidebar-footer {
+      padding: 14px 14px 16px;
+      border-top: 1px solid var(--sidebar-border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .user-chip {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.04);
+    }
+    .user-avatar {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background: #1d4ed8;
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 13px;
+      flex-shrink: 0;
+    }
+    .user-meta { min-width: 0; flex: 1; }
+    .user-name { font-size: 13px; font-weight: 600; color: #f8fafc; }
+    .user-handle { font-size: 11.5px; color: #94a3b8; }
+    .sidebar-footer-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .sidebar-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 7px;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      background: rgba(255, 255, 255, 0.04);
+      color: #cbd5e1;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background 0.14s, color 0.14s;
+    }
+    .sidebar-btn:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+    .sidebar-btn.logout:hover { background: rgba(220, 38, 38, 0.22); border-color: rgba(248, 113, 113, 0.4); color: #fecaca; }
+
+    /* Main Workspace */
+    .workspace {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      height: var(--topbar-h);
+      background: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+      padding: 0 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+    .menu-toggle {
+      display: none;
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--ink);
+      cursor: pointer;
+      align-items: center;
+      justify-content: center;
+    }
+    .page-title-wrap { min-width: 0; }
+    .page-title { margin: 0; font-size: 17px; font-weight: 700; color: var(--ink); line-height: 1.25; }
+    .page-subtitle { margin: 1px 0 0; font-size: 12px; color: var(--muted); }
+    .topbar-right { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+    .sync-meta {
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.16);
+    }
+
+    .content {
+      width: 100%;
+      padding: 22px 28px 40px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* ========== KPI Strip ========== */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+    }
+    .kpi-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .kpi-value {
+      font-size: 24px;
+      font-weight: 700;
+      color: var(--ink);
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.15;
+    }
+    .kpi-sub { font-size: 12px; color: var(--muted); }
+
+    /* ========== Cards & Sections ========== */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-sm);
+      overflow: hidden;
+    }
+    .card-header {
+      padding: 15px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      background: #ffffff;
+    }
+    .card-title-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .card-title { margin: 0; font-size: 15px; font-weight: 700; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+    .card-desc { font-size: 12.5px; color: var(--muted); }
+    .card-body { padding: 20px; }
+
+    /* Segmented Tabs inside Cards */
+    .seg-tabs {
+      display: inline-flex;
+      background: #f1f5f9;
+      padding: 3px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      gap: 2px;
+    }
+    .seg-tab {
+      border: 0;
+      background: transparent;
+      color: var(--ink-secondary);
+      padding: 6px 14px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .seg-tab:hover { color: var(--ink); }
+    .seg-tab.active {
+      background: #ffffff;
+      color: var(--primary);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+    }
+
+    /* ========== Structured Forms & Inputs ========== */
+    .form-sections-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      align-items: stretch;
+    }
+    .form-section {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .form-section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 10px;
+      border-bottom: 1px dashed var(--border-strong);
+    }
+    .form-section-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .step-badge {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      background: var(--primary);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      display: inline-grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .form-section-tag {
+      font-size: 11px;
+      color: var(--muted);
+      background: #fff;
+      border: 1px solid var(--border);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .form-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .form-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .form-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+    .form-grid-5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+    .span-2 { grid-column: span 2; }
+    .span-full { grid-column: 1 / -1; }
+
+    .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+    .field label {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .req { color: var(--danger); font-weight: 700; }
+    .opt-tag {
+      font-size: 10.5px;
+      font-weight: 500;
+      color: var(--muted);
+      background: #e2e8f0;
+      padding: 0 5px;
+      border-radius: 4px;
+    }
+    .field-hint { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+
+    input[type="text"],
+    input[type="password"],
+    input[type="number"],
+    input[type="search"],
+    select,
+    textarea {
+      width: 100%;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      background: #ffffff;
+      color: var(--ink);
+      font-size: 13.5px;
+      font-family: inherit;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    input[type="text"],
+    input[type="password"],
+    input[type="number"],
+    input[type="search"],
+    select {
+      height: 38px;
+      padding: 0 12px;
+    }
+    textarea {
+      padding: 10px 12px;
+      resize: vertical;
+      min-height: 88px;
+      line-height: 1.45;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+    }
+    input::placeholder, textarea::placeholder { color: #94a3b8; }
+
+    .input-with-btn {
+      display: flex;
+      gap: 8px;
+      align-items: stretch;
+    }
+    .input-with-btn input { flex: 1; min-width: 0; }
+
+    .check-group {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      height: 38px;
+      padding: 0 12px;
+      background: #fff;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+    }
+    .check-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink);
+      cursor: pointer;
+    }
+    .check-item input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--primary); cursor: pointer; }
+
+    .form-footer {
+      margin-top: 16px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .form-footer-note { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+    .form-footer-actions { display: flex; align-items: center; gap: 10px; }
+
+    /* Split layout for Manual Relay + Live Preview */
+    .split-2 {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
+      gap: 20px;
+      align-items: start;
+    }
+
+    /* ========== Buttons ========== */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 38px;
+      padding: 0 16px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      font-size: 13.5px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.14s, border-color 0.14s, color 0.14s, box-shadow 0.14s;
+    }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); color: #ffffff; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-secondary { background: #ffffff; color: var(--ink-secondary); border-color: var(--border-strong); }
+    .btn-secondary:hover:not(:disabled) { background: #f8fafc; border-color: #94a3b8; color: var(--ink); }
+    .btn-danger { background: var(--danger); color: #ffffff; }
+    .btn-danger:hover:not(:disabled) { background: var(--danger-hover); }
+    .btn-danger-soft { background: var(--danger-soft); color: var(--danger); border-color: #fecaca; }
+    .btn-danger-soft:hover:not(:disabled) { background: #fee2e2; border-color: #fca5a5; }
+    .btn-ghost { background: transparent; color: var(--ink-secondary); }
+    .btn-ghost:hover:not(:disabled) { background: #f1f5f9; color: var(--ink); }
+    .btn-sm { height: 30px; padding: 0 10px; font-size: 12px; border-radius: 6px; }
+    .btn-xs { height: 26px; padding: 0 8px; font-size: 11.5px; border-radius: 6px; }
+
+    /* ========== Badges ========== */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      line-height: 1.5;
+    }
+    .badge.ok { background: var(--ok-soft); color: var(--ok-ink); }
+    .badge.off { background: #fee2e2; color: #991b1b; }
+    .badge.info { background: var(--info-soft); color: var(--info-ink); }
+    .badge.warn { background: var(--warn-soft); color: var(--warn-ink); }
+    .badge.neutral { background: #e2e8f0; color: #475569; }
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+    /* ========== Toolbar & Tables ========== */
+    .table-toolbar {
+      padding: 12px 20px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .toolbar-left, .toolbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .search-input { width: 260px !important; height: 34px !important; font-size: 13px !important; }
+    .filter-select { width: auto !important; min-width: 132px; height: 34px !important; font-size: 13px !important; }
+
+    .table-wrap { width: 100%; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; min-width: 720px; }
+    thead th {
+      text-align: left;
+      padding: 11px 16px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      background: #f8fafc;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    tbody td {
+      padding: 12px 16px;
+      border-bottom: 1px solid #f1f5f9;
+      vertical-align: middle;
+      font-size: 13.5px;
+    }
+    tbody tr:last-child td { border-bottom: 0; }
+    tbody tr:hover { background: #f8fafc; }
+    .cell-actions { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+    .cell-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+    .empty-row td {
+      text-align: center;
+      padding: 36px 16px !important;
+      color: var(--muted);
+      font-size: 13.5px;
+    }
+
+    /* ========== Code / Terminal Boxes ========== */
+    .preview-card {
+      background: #0f172a;
+      color: #e2e8f0;
+      border-radius: 10px;
+      border: 1px solid #1e293b;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .preview-head {
+      padding: 11px 14px;
+      background: rgba(255, 255, 255, 0.04);
+      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .preview-title { font-size: 12.5px; font-weight: 600; color: #f8fafc; }
+    .preview-body { padding: 14px; display: flex; flex-direction: column; gap: 14px; }
+    .code-block-wrap { display: flex; flex-direction: column; gap: 6px; }
+    .code-block-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: #94a3b8;
+    }
+    .code-pre {
+      margin: 0;
+      padding: 12px 14px;
+      border-radius: 8px;
+      background: #020617;
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      color: #e2e8f0;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-all;
+      max-height: 220px;
+      overflow: auto;
+    }
+    .terminal-pre {
+      margin: 0;
+      padding: 14px 16px;
+      background: #020617;
+      color: #cbd5e1;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      word-break: break-all;
+      max-height: 300px;
+      overflow: auto;
+    }
+    .firewall-note {
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: rgba(59, 130, 246, 0.12);
+      border: 1px solid rgba(96, 165, 250, 0.28);
+      color: #bfdbfe;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .job-history-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 10px 14px;
+      background: rgba(255, 255, 255, 0.03);
+      border-top: 1px solid rgba(148, 163, 184, 0.15);
+      font-size: 12px;
+      color: #94a3b8;
+    }
+    .job-chip {
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      background: rgba(255, 255, 255, 0.05);
+      color: #e2e8f0;
+      border-radius: 6px;
+      padding: 3px 9px;
+      font-size: 11.5px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .job-chip:hover { background: rgba(255, 255, 255, 0.12); }
+
+    /* ========== Strategy Cards (Gateway) ========== */
+    .strategy-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .strategy-card {
+      border: 1.5px solid var(--border);
+      border-radius: 11px;
+      padding: 18px;
+      background: var(--surface-subtle);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .strategy-card.active {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+    }
+    .strategy-card.danger-card {
+      border-color: #fecaca;
+      background: #fff7f7;
+    }
+    .strategy-card h4 { margin: 0 0 6px; font-size: 14.5px; color: var(--ink); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .strategy-card p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.55; }
+    .info-callout {
+      margin-top: 14px;
+      padding: 11px 14px;
+      border-radius: 8px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      color: var(--ink-secondary);
+      font-size: 12.5px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    /* ========== Modals ========== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.56);
+      backdrop-filter: blur(2px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 90;
+    }
+    .modal {
+      width: 100%;
+      max-width: 760px;
+      background: #ffffff;
+      border-radius: 14px;
+      box-shadow: var(--shadow-lg);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .modal.modal-sm { max-width: 460px; }
+    .modal-head {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .modal-head h3 { margin: 0; font-size: 15.5px; font-weight: 700; }
+    .modal-body { padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+    .modal-foot {
+      padding: 14px 20px;
+      border-top: 1px solid var(--border);
+      background: var(--surface-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+
+    /* ========== Toast Stack ========== */
+    .toast-stack {
+      position: fixed;
+      top: 16px;
+      right: 20px;
+      z-index: 120;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: 420px;
+      pointer-events: none;
+    }
+    .toast {
+      pointer-events: auto;
+      padding: 11px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 500;
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      border: 1px solid transparent;
+      animation: toastIn 0.18s ease-out;
+    }
+    .toast.ok { background: #f0fdf4; color: #166534; border-color: #bbf7d0; }
+    .toast.err { background: #fef2f2; color: #991b1b; border-color: #fecaca; }
+    .toast-close {
+      border: 0;
+      background: transparent;
+      color: inherit;
+      opacity: 0.6;
+      cursor: pointer;
+      font-size: 15px;
+      line-height: 1;
+      padding: 0;
+    }
+    .toast-close:hover { opacity: 1; }
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(-8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ========== Responsive ========== */
+    .sidebar-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.48);
+      z-index: 35;
+    }
+    @media (max-width: 1360px) {
+      .form-sections-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .form-section.network-section { grid-column: 1 / -1; }
+      .form-section.network-section .network-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    }
+    @media (max-width: 1160px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .split-2 { grid-template-columns: 1fr; }
+      .strategy-grid { grid-template-columns: 1fr; }
+      .form-grid-5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .form-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 960px) {
+      .console-shell { grid-template-columns: 1fr; }
+      .sidebar {
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: var(--sidebar-w);
+        transform: translateX(-100%);
+        transition: transform 0.2s ease;
+      }
+      .sidebar.open { transform: translateX(0); }
+      .sidebar-overlay.open { display: block; }
+      .menu-toggle { display: inline-flex; }
+      .topbar { padding: 0 16px; }
+      .content { padding: 16px 16px 32px; }
+      .form-sections-grid { grid-template-columns: 1fr; }
+      .form-section.network-section .network-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .search-input { width: 100% !important; }
+    }
+    @media (max-width: 600px) {
+      .kpi-grid { grid-template-columns: 1fr; }
+      .form-grid-2, .form-grid-3, .form-grid-4, .form-grid-5 { grid-template-columns: 1fr; }
+      .span-2 { grid-column: auto; }
+      .form-section.network-section .network-fields { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
-  <header>
-    <h1>ufreedesk 账号与主机管理后台</h1>
-    <div class="row" id="header-actions" style="display:none">
-      <span id="whoami" style="font-size:13px;color:var(--muted)"></span>
-      <button class="secondary sm" onclick="refreshAll()">刷新</button>
-      <button class="secondary sm" onclick="logout()">退出登录</button>
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+  <!-- ========== Login View ========== -->
+  <div id="login-view" class="login-screen">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="brand-mark">CD</div>
+        <div>
+          <h1>CrossDesk 管理控制台</h1>
+          <p>分布式远程控制 · 中继调度与团队运维</p>
+        </div>
+      </div>
+      <div class="field">
+        <label for="l-user">管理员账号 <span class="req">*</span></label>
+        <input id="l-user" type="text" placeholder="请输入管理员用户名" autocomplete="username" />
+      </div>
+      <div class="field">
+        <label for="l-pass">登录密码 <span class="req">*</span></label>
+        <input id="l-pass" type="password" placeholder="请输入登录密码" autocomplete="current-password" />
+      </div>
+      <button id="btn-login" class="btn btn-primary" onclick="login()">登录管理后台</button>
+      <div id="login-error" class="login-error hidden"></div>
     </div>
-  </header>
+  </div>
 
-  <div class="wrap">
-    <div id="banner" class="msg"></div>
+  <!-- ========== Main Full-Width Console ========== -->
+  <div id="main-view" class="console-shell hidden">
+    <div id="sidebar-overlay" class="sidebar-overlay" onclick="toggleSidebar(false)"></div>
 
-    <div id="login-view" class="card login-box">
-      <h2 style="margin-top:0;font-size:16px">管理员登录</h2>
-      <p style="font-size:12px;color:var(--muted);margin-top:0">本系统已关闭公开注册，仅支持管理员创建账号或邀请码注册。</p>
-      <div class="field"><label>用户名</label><input id="l-user" value="admin" autocomplete="username" /></div>
-      <div class="field"><label>密码</label><input id="l-pass" type="password" autocomplete="current-password" /></div>
-      <button style="width:100%" onclick="login()">登录</button>
-    </div>
-
-    <div id="main-view" class="hidden">
-      <div class="tabs">
-        <button class="tab active" id="tab-btn-users" onclick="switchTab('users')">团队账号</button>
-        <button class="tab" id="tab-btn-invites" onclick="switchTab('invites')">邀请码</button>
-        <button class="tab" id="tab-btn-devices" onclick="switchTab('devices')">全部设备</button>
-        <button class="tab" id="tab-btn-gateway" onclick="switchTab('gateway')">中继鉴权</button>
-        <button class="tab" id="tab-btn-relays" onclick="switchTab('relays')">分布式中继节点</button>
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-mark">CD</div>
+        <div class="sidebar-brand-text">
+          <div class="sidebar-brand-title">CrossDesk Admin</div>
+          <div class="sidebar-brand-sub">分布式远程控制中心</div>
+        </div>
       </div>
 
-      <div id="panel-users">
-        <div class="card">
-          <h3 style="margin-top:0;font-size:15px">创建新账号</h3>
-          <div class="row">
-            <div class="field"><label>用户名 (3-32位字母数字)</label><input id="u-name" placeholder="alice" /></div>
-            <div class="field"><label>显示名称</label><input id="u-display" placeholder="Alice" /></div>
-            <div class="field"><label>初始密码 (至少6位)</label><input id="u-pass" type="password" placeholder="••••••" /></div>
-            <div class="field" style="max-width:130px"><label>角色</label>
-              <select id="u-role"><option value="user">普通成员</option><option value="admin">管理员</option></select>
+      <nav class="sidebar-nav">
+        <div>
+          <div class="nav-group-title">中继与网关</div>
+          <div class="nav-list">
+            <button id="tab-btn-relays" class="nav-item" onclick="switchTab('relays')">
+              <span class="nav-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><path d="M10.5 7.5 6.5 16.5M13.5 7.5l4 9M8 19h8"/></svg>
+              </span>
+              <span class="nav-label">分布式中继节点</span>
+              <span id="nav-badge-relays" class="nav-pill">0</span>
+            </button>
+            <button id="tab-btn-gateway" class="nav-item" onclick="switchTab('gateway')">
+              <span class="nav-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              </span>
+              <span class="nav-label">中继网关鉴权</span>
+              <span id="nav-badge-gateway" class="nav-pill">0</span>
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <div class="nav-group-title">团队与资产</div>
+          <div class="nav-list">
+            <button id="tab-btn-users" class="nav-item" onclick="switchTab('users')">
+              <span class="nav-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              </span>
+              <span class="nav-label">团队账号</span>
+              <span id="nav-badge-users" class="nav-pill">0</span>
+            </button>
+            <button id="tab-btn-invites" class="nav-item" onclick="switchTab('invites')">
+              <span class="nav-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+              </span>
+              <span class="nav-label">注册邀请码</span>
+              <span id="nav-badge-invites" class="nav-pill">0</span>
+            </button>
+            <button id="tab-btn-devices" class="nav-item" onclick="switchTab('devices')">
+              <span class="nav-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+              </span>
+              <span class="nav-label">全部设备</span>
+              <span id="nav-badge-devices" class="nav-pill">0</span>
+            </button>
+          </div>
+        </div>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-chip">
+          <div id="user-avatar" class="user-avatar">A</div>
+          <div class="user-meta">
+            <div id="whoami-name" class="user-name truncate">管理员</div>
+            <div id="whoami-handle" class="user-handle truncate">@admin</div>
+          </div>
+        </div>
+        <div class="sidebar-footer-actions">
+          <a class="sidebar-btn" href="/" target="_blank" rel="noopener">门户首页 ↗</a>
+          <button class="sidebar-btn logout" onclick="logout()">退出登录</button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="menu-toggle" onclick="toggleSidebar()" aria-label="展开菜单">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <div class="page-title-wrap">
+            <h2 id="topbar-title" class="page-title">分布式中继节点</h2>
+            <div id="topbar-subtitle" class="page-subtitle">部署全球中继节点、实时监控健康探测与自动最优链路选路</div>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <div class="sync-meta">
+            <span class="live-dot"></span>
+            <span id="last-sync-time">未同步</span>
+          </div>
+          <button id="btn-refresh" class="btn btn-secondary btn-sm" onclick="refreshAll(true)">刷新数据</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- ================================================================
+             PANEL 1: 分布式中继节点
+             ================================================================ -->
+        <section id="panel-relays" class="hidden" style="display:flex;flex-direction:column;gap:20px;">
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label"><span>中继节点总数</span><span class="badge info">节点池</span></div>
+              <div id="kpi-relay-total" class="kpi-value">0</div>
+              <div id="kpi-relay-enabled" class="kpi-sub">已启用 0 个</div>
             </div>
-            <button style="margin-top:6px" onclick="createUser()">创建账号</button>
-          </div>
-        </div>
-        <div class="card">
-          <h3 style="margin-top:0;font-size:15px">成员列表</h3>
-          <table>
-            <thead><tr><th>ID</th><th>用户名</th><th>昵称</th><th>角色</th><th>设备数</th><th>状态</th><th>操作</th></tr></thead>
-            <tbody id="users-tbody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <div id="panel-invites" class="hidden">
-        <div class="card">
-          <h3 style="margin-top:0;font-size:15px">生成邀请码</h3>
-          <div class="row">
-            <div class="field"><label>备注</label><input id="i-note" placeholder="给新同事使用" /></div>
-            <div class="field" style="max-width:120px"><label>可用次数</label><input id="i-uses" type="number" min="1" value="1" /></div>
-            <div class="field" style="max-width:140px"><label>有效期(小时,0永不过期)</label><input id="i-hours" type="number" min="0" value="168" /></div>
-            <div class="field" style="max-width:120px"><label>角色</label>
-              <select id="i-role"><option value="user">普通成员</option><option value="admin">管理员</option></select>
+            <div class="kpi-card">
+              <div class="kpi-label"><span>健康可用节点</span><span class="badge ok">在线探测</span></div>
+              <div id="kpi-relay-healthy" class="kpi-value">0</div>
+              <div id="kpi-relay-unhealthy" class="kpi-sub">异常或待探测 0 个</div>
             </div>
-            <button style="margin-top:6px" onclick="createInvite()">生成邀请码</button>
-          </div>
-        </div>
-        <div class="card">
-          <h3 style="margin-top:0;font-size:15px">邀请码列表</h3>
-          <table>
-            <thead><tr><th>邀请码</th><th>备注</th><th>角色</th><th>已用/上限</th><th>过期时间</th><th>状态</th><th>操作</th></tr></thead>
-            <tbody id="invites-tbody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <div id="panel-devices" class="hidden">
-        <div class="card">
-          <h3 style="margin-top:0;font-size:15px">团队全部已绑定/收藏设备</h3>
-          <table>
-            <thead><tr><th>归属用户</th><th>设备 ID</th><th>备注名</th><th>主机名/系统</th><th>分组</th><th>类型</th><th>免密凭据</th><th>最近心跳</th></tr></thead>
-            <tbody id="devices-tbody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <div id="panel-gateway" class="hidden">
-        <div class="card">
-          <h3 style="margin-top:0;font-size:15px">中继信令鉴权网关策略（A + B 可切换）</h3>
-          <p style="font-size:12px;color:var(--muted);margin-top:0">
-            所有新版客户端通过 <span class="mono">wss://uu.chengyifei.top/signal</span>（443 端口）接入中继。策略切换即时生效，无需重启服务。
-          </p>
-          <div class="row" style="margin-bottom:12px">
-            <div>当前模式：<strong id="gw-mode-badge">—</strong></div>
-            <div style="font-size:13px;color:var(--muted)" id="gw-stats"></div>
-          </div>
-          <div class="row">
-            <button id="btn-mode-a" class="secondary" onclick="setGatewayMode('client_key', false)">切到方案 A：仅校验专属客户端密钥（兼容免登录/无人值守）</button>
-            <button id="btn-mode-b" class="secondary" onclick="setGatewayMode('account_required', false)">切到方案 B：必须登录团队账号（最高安全）</button>
-            <button id="btn-mode-b-kick" class="danger" onclick="setGatewayMode('account_required', true)">切到方案 B 并踢掉未登录连接</button>
-          </div>
-        </div>
-        <div class="card">
-          <h3 style="margin-top:0;font-size:15px">当前通过鉴权网关在线的连接</h3>
-          <table>
-            <thead><tr><th>连接 ID</th><th>信令设备 ID</th><th>认证方式</th><th>归属账号</th><th>来源 IP</th><th>连接时间</th></tr></thead>
-            <tbody id="gw-conns-tbody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <div id="panel-relays" class="hidden">
-        <div class="card">
-          <div class="row" style="justify-content:space-between;margin-bottom:8px">
-            <h3 style="margin:0;font-size:15px">部署 / 添加分布式 Coturn 中继节点</h3>
-            <div class="row">
-              <button type="button" class="sm" id="relay-mode-btn-ssh" onclick="switchRelayAddMode('ssh')">SSH 自动部署</button>
-              <button type="button" class="secondary sm" id="relay-mode-btn-manual" onclick="switchRelayAddMode('manual')">手动添加 / 一键命令</button>
+            <div class="kpi-card">
+              <div class="kpi-label"><span>当前活跃中继会话</span><span class="badge neutral">负载</span></div>
+              <div id="kpi-relay-sessions" class="kpi-value">0</div>
+              <div id="kpi-relay-probes" class="kpi-sub">客户端探针上报覆盖 0 次</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label"><span>分布式自动选路</span><span id="kpi-relay-sched-badge" class="badge neutral">检测中</span></div>
+              <div id="kpi-relay-sched" class="kpi-value" style="font-size:20px;">—</div>
+              <div id="kpi-relay-sched-sub" class="kpi-sub">单会话下发最优 ICE 节点</div>
             </div>
           </div>
-          <p style="font-size:12px;color:var(--muted);margin-top:0">
-            主控根据控制端与被控端上报的实时 RTT/丢包率，每次连接自动计算 <span class="mono">RTT(控制端↔节点) + RTT(被控端↔节点)</span> 最优链路并动态签发临时 TURN 凭据。主控本机内置 Coturn 会自动纳管参与调度，无需对主控 IP 的 3478 端口重复执行 SSH 部署。
-          </p>
 
-          <div id="relay-add-ssh">
-            <div class="row">
-              <div class="field"><label>节点名称</label><input id="sd-name" placeholder="例如：香港 CN2 / 广州电信 / 东京" /></div>
-              <div class="field" style="max-width:130px"><label>地区标签</label>
-                <select id="sd-region">
-                  <option value="cn">CN (中国大陆)</option>
-                  <option value="hk">HK (中国香港)</option>
-                  <option value="tw">TW (中国台湾)</option>
-                  <option value="sg">SG (新加坡)</option>
-                  <option value="jp">JP (日本)</option>
-                  <option value="kr">KR (韩国)</option>
-                  <option value="us">US (美国)</option>
-                  <option value="eu">EU (欧洲)</option>
-                  <option value="global">Global (全球)</option>
+          <!-- 新增 / 部署中继节点 -->
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h3 class="card-title">新增中继节点</h3>
+                <div class="card-desc">支持直连目标机 SSH 全自动安装并入库，或手动登记后复制一键脚本到节点执行</div>
+              </div>
+              <div class="seg-tabs">
+                <button id="relay-mode-btn-ssh" class="seg-tab active" onclick="switchRelayAddMode('ssh')">SSH 全自动部署</button>
+                <button id="relay-mode-btn-manual" class="seg-tab" onclick="switchRelayAddMode('manual')">手动录入 &amp; 一键命令</button>
+              </div>
+            </div>
+
+            <div class="card-body">
+              <!-- SSH 自动部署表单 -->
+              <div id="relay-add-ssh">
+                <div class="form-sections-grid">
+                  <!-- Section 1 -->
+                  <div class="form-section">
+                    <div class="form-section-head">
+                      <div class="form-section-title"><span class="step-badge">1</span>节点基础信息</div>
+                      <span class="form-section-tag">标识与调度</span>
+                    </div>
+                    <div class="form-grid-2">
+                      <div class="field span-2">
+                        <label for="sd-name">节点名称 <span class="opt-tag">选填</span></label>
+                        <input id="sd-name" type="text" placeholder="如：新加坡-CN2 / 香港-BGP（留空自动生成）" />
+                      </div>
+                      <div class="field">
+                        <label for="sd-region">所在地区 <span class="req">*</span></label>
+                        <select id="sd-region">
+                          <option value="cn">CN · 中国大陆</option>
+                          <option value="hk">HK · 中国香港</option>
+                          <option value="tw">TW · 中国台湾</option>
+                          <option value="sg">SG · 新加坡</option>
+                          <option value="jp">JP · 日本</option>
+                          <option value="kr">KR · 韩国</option>
+                          <option value="us">US · 美国</option>
+                          <option value="eu">EU · 欧洲</option>
+                          <option value="global">GLOBAL · 全球</option>
+                        </select>
+                      </div>
+                      <div class="field">
+                        <label for="sd-priority">调度优先级</label>
+                        <input id="sd-priority" type="number" value="100" min="1" max="9999" />
+                      </div>
+                      <div class="field span-2">
+                        <label for="sd-note">节点备注 <span class="opt-tag">选填</span></label>
+                        <input id="sd-note" type="text" placeholder="线路说明 / 运营商 / 带宽（如：阿里云轻量 200M）" />
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Section 2 -->
+                  <div class="form-section">
+                    <div class="form-section-head">
+                      <div class="form-section-title"><span class="step-badge">2</span>SSH 连接凭据</div>
+                      <div class="seg-tabs" style="padding:2px;">
+                        <button id="ssh-auth-btn-pass" type="button" class="seg-tab active" style="padding:3px 10px;font-size:12px;" onclick="switchSSHAuthMode('password')">密码</button>
+                        <button id="ssh-auth-btn-key" type="button" class="seg-tab" style="padding:3px 10px;font-size:12px;" onclick="switchSSHAuthMode('key')">私钥</button>
+                      </div>
+                    </div>
+                    <div class="form-grid-3">
+                      <div class="field span-2">
+                        <label for="sd-ssh-host">SSH 主机 IP / 域名 <span class="req">*</span></label>
+                        <input id="sd-ssh-host" type="text" placeholder="如：47.100.1.2 或 sg.example.com" />
+                      </div>
+                      <div class="field">
+                        <label for="sd-ssh-port">SSH 端口</label>
+                        <input id="sd-ssh-port" type="number" value="22" min="1" max="65535" />
+                      </div>
+                    </div>
+                    <div class="form-grid-2">
+                      <div class="field">
+                        <label for="sd-ssh-user">SSH 用户名 <span class="req">*</span></label>
+                        <input id="sd-ssh-user" type="text" value="root" placeholder="root 或具 sudo 权限用户" />
+                      </div>
+                      <div id="ssh-auth-pass-wrap" class="field">
+                        <label for="sd-ssh-pass">SSH 密码 <span class="req">*</span></label>
+                        <input id="sd-ssh-pass" type="password" placeholder="输入 SSH 登录密码" autocomplete="new-password" />
+                      </div>
+                      <div id="ssh-auth-passphrase-wrap" class="field hidden">
+                        <label for="sd-ssh-passphrase">私钥口令 <span class="opt-tag">选填</span></label>
+                        <input id="sd-ssh-passphrase" type="password" placeholder="无口令请留空" autocomplete="new-password" />
+                      </div>
+                    </div>
+                    <div id="ssh-auth-key-wrap" class="field hidden">
+                      <label for="sd-ssh-key">SSH 私钥内容 (PEM / OpenSSH) <span class="req">*</span></label>
+                      <textarea id="sd-ssh-key" class="mono" rows="3" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
+                    </div>
+                    <div class="field-hint">安全说明：SSH 密码与私钥仅用于本次远程安装，绝不落盘，提交后立即从浏览器内存清空。</div>
+                  </div>
+
+                  <!-- Section 3 -->
+                  <div class="form-section network-section">
+                    <div class="form-section-head">
+                      <div class="form-section-title"><span class="step-badge">3</span>中继网络与端口</div>
+                      <span class="form-section-tag">默认即可</span>
+                    </div>
+                    <div class="network-fields form-grid-2">
+                      <div class="field">
+                        <label for="sd-host">对外接入地址 <span class="opt-tag">选填</span></label>
+                        <input id="sd-host" type="text" placeholder="留空默认同 SSH 主机" />
+                        <span class="field-hint">客户端连接的公网 IP 或域名</span>
+                      </div>
+                      <div class="field">
+                        <label for="sd-ext-ip">External IP <span class="opt-tag">NAT 选填</span></label>
+                        <input id="sd-ext-ip" type="text" placeholder="留空自动探测公网 IP" />
+                        <span class="field-hint">云服务器内网 NAT 映射公网 IP</span>
+                      </div>
+                      <div class="field">
+                        <label for="sd-port">TURN 监听端口</label>
+                        <input id="sd-port" type="number" value="3478" min="1" max="65535" />
+                        <span class="field-hint">需放通 TCP + UDP</span>
+                      </div>
+                      <div class="field">
+                        <label>媒体转发 UDP 端口段</label>
+                        <div style="display:grid;grid-template-columns:1fr auto 1fr;gap:6px;align-items:center;">
+                          <input id="sd-min-port" type="number" value="50000" min="1024" max="65535" aria-label="最小媒体端口" />
+                          <span class="muted">~</span>
+                          <input id="sd-max-port" type="number" value="60000" min="1024" max="65535" aria-label="最大媒体端口" />
+                        </div>
+                        <span class="field-hint">云安全组需放通该 UDP 范围</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="form-footer">
+                  <div class="form-footer-note">
+                    自动流程：SSH 登录 → 检测/安装 Docker → 启动 Coturn 容器 → 配置防火墙 → 自动入库并探测健康状态
+                  </div>
+                  <div class="form-footer-actions">
+                    <button type="button" class="btn btn-secondary" onclick="resetSSHForm()">重置表单</button>
+                    <button id="btn-ssh-deploy" type="button" class="btn btn-primary" onclick="startSSHDeploy()">开始 SSH 自动部署</button>
+                  </div>
+                </div>
+
+                <!-- 实时部署日志面板 -->
+                <div id="ssh-deploy-panel" class="preview-card hidden" style="margin-top:16px;">
+                  <div class="preview-head">
+                    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                      <span id="ssh-deploy-title" class="preview-title">SSH 部署日志</span>
+                      <span id="ssh-deploy-badge" class="badge info">准备中</span>
+                    </div>
+                    <div style="display:flex;gap:8px;">
+                      <button type="button" class="btn btn-secondary btn-xs" onclick="copyText(document.getElementById('ssh-deploy-logs').textContent, '已复制部署日志')">复制日志</button>
+                    </div>
+                  </div>
+                  <pre id="ssh-deploy-logs" class="terminal-pre"></pre>
+                  <div id="ssh-deploy-history" class="job-history-bar hidden"></div>
+                </div>
+              </div>
+
+              <!-- 手动录入 + 实时一键命令预览 -->
+              <div id="relay-add-manual" class="hidden">
+                <div class="split-2">
+                  <!-- 左：表单 -->
+                  <div class="form-section" style="margin:0;">
+                    <div class="form-section-head">
+                      <div class="form-section-title"><span class="step-badge">A</span>登记节点参数</div>
+                      <span class="form-section-tag">实时联动右侧命令</span>
+                    </div>
+                    <div class="form-grid-2">
+                      <div class="field">
+                        <label for="r-name">节点名称 <span class="req">*</span></label>
+                        <input id="r-name" type="text" placeholder="如：华东-上海 / 新加坡-1" />
+                      </div>
+                      <div class="field">
+                        <label for="r-region">所在地区 <span class="req">*</span></label>
+                        <select id="r-region">
+                          <option value="cn">CN · 中国大陆</option>
+                          <option value="hk">HK · 中国香港</option>
+                          <option value="tw">TW · 中国台湾</option>
+                          <option value="sg">SG · 新加坡</option>
+                          <option value="jp">JP · 日本</option>
+                          <option value="kr">KR · 韩国</option>
+                          <option value="us">US · 美国</option>
+                          <option value="eu">EU · 欧洲</option>
+                          <option value="global">GLOBAL · 全球</option>
+                        </select>
+                      </div>
+                      <div class="field">
+                        <label for="r-host">公网 IP / 域名 <span class="req">*</span></label>
+                        <input id="r-host" type="text" placeholder="如：relay-sg.example.com" oninput="updateDeployPreview()" />
+                      </div>
+                      <div class="field">
+                        <label for="r-port">TURN 端口 <span class="req">*</span></label>
+                        <input id="r-port" type="number" value="3478" min="1" max="65535" oninput="updateDeployPreview()" />
+                      </div>
+                      <div class="field span-2">
+                        <label for="r-secret">Coturn 鉴权密钥 (static-auth-secret) <span class="req">*</span></label>
+                        <div class="input-with-btn">
+                          <input id="r-secret" type="text" class="mono" placeholder="点击右侧生成随机密钥，或填写节点已有密钥" oninput="updateDeployPreview()" />
+                          <button type="button" class="btn btn-secondary" onclick="generateRelaySecret()">随机生成</button>
+                        </div>
+                      </div>
+                      <div class="field">
+                        <label for="r-priority">调度优先级</label>
+                        <input id="r-priority" type="number" value="100" min="1" max="9999" />
+                        <span class="field-hint">数值越小优先级越高</span>
+                      </div>
+                      <div class="field">
+                        <label for="r-maxsess">最大并发会话数</label>
+                        <input id="r-maxsess" type="number" value="0" min="0" />
+                        <span class="field-hint">0 表示不限制</span>
+                      </div>
+                      <div class="field">
+                        <label>支持传输协议</label>
+                        <div class="check-group">
+                          <label class="check-item"><input id="r-udp" type="checkbox" checked /> UDP</label>
+                          <label class="check-item"><input id="r-tcp" type="checkbox" checked /> TCP</label>
+                        </div>
+                      </div>
+                      <div class="field">
+                        <label for="r-note">备注 <span class="opt-tag">选填</span></label>
+                        <input id="r-note" type="text" placeholder="运营商 / 线路说明" />
+                      </div>
+                    </div>
+                    <div class="form-footer" style="margin-top:4px;">
+                      <div class="form-footer-note">保存后主控将立即发起 UDP / TCP 连通性探测</div>
+                      <button type="button" class="btn btn-primary" onclick="createRelayNode()">保存并添加节点</button>
+                    </div>
+                  </div>
+
+                  <!-- 右：实时一键部署命令预览 -->
+                  <div class="preview-card">
+                    <div class="preview-head">
+                      <span class="preview-title">节点一键安装命令 &amp; Docker 配置（实时生成）</span>
+                      <span id="preview-status-badge" class="badge warn">待填写密钥</span>
+                    </div>
+                    <div class="preview-body">
+                      <div id="relay-deploy-empty" class="firewall-note" style="background:rgba(148,163,184,0.12);border-color:rgba(148,163,184,0.25);color:#cbd5e1;">
+                        填写左侧「公网 IP / 域名」并点击 <strong>随机生成</strong> 密钥后，此处自动生成可在目标 Linux 服务器直接执行的一键部署命令与 Docker `.env` 配置。
+                      </div>
+                      <div id="relay-deploy-box" class="hidden" style="display:flex;flex-direction:column;gap:14px;">
+                        <div class="code-block-wrap">
+                          <div class="code-block-bar">
+                            <span>方式一：在目标中继节点（Linux）执行一键脚本</span>
+                            <button type="button" class="btn btn-secondary btn-xs" onclick="copyDeployCmd()">复制一键命令</button>
+                          </div>
+                          <pre id="relay-deploy-cmd" class="code-pre"></pre>
+                        </div>
+                        <div class="code-block-wrap">
+                          <div class="code-block-bar">
+                            <span>方式二：搭配 docker/relay-node/docker-compose.yml 的 .env</span>
+                            <button type="button" class="btn btn-secondary btn-xs" onclick="copyDeployEnv()">复制 .env</button>
+                          </div>
+                          <pre id="relay-deploy-env" class="code-pre"></pre>
+                        </div>
+                      </div>
+                      <div class="firewall-note">
+                        <strong>安全组放行提醒：</strong>请确保目标服务器云防火墙已放通 <code>TCP + UDP 3478</code>（或自定义 TURN 端口）及 <code>UDP 50000-60000</code> 媒体中继端口。
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 节点池列表 -->
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h3 class="card-title">中继节点池</h3>
+                <div id="relay-pool-summary" class="card-desc">加载中...</div>
+              </div>
+              <div class="toolbar-right">
+                <input id="relay-search" class="search-input" type="search" placeholder="搜索节点名 / 地址 / 备注..." oninput="renderRelaysTable()" />
+                <select id="relay-filter-region" class="filter-select" onchange="renderRelaysTable()">
+                  <option value="">全部地区</option>
+                  <option value="cn">CN · 中国大陆</option>
+                  <option value="hk">HK · 香港</option>
+                  <option value="tw">TW · 台湾</option>
+                  <option value="sg">SG · 新加坡</option>
+                  <option value="jp">JP · 日本</option>
+                  <option value="kr">KR · 韩国</option>
+                  <option value="us">US · 美国</option>
+                  <option value="eu">EU · 欧洲</option>
+                  <option value="global">GLOBAL</option>
+                </select>
+                <button id="btn-probe-all" class="btn btn-secondary btn-sm" onclick="probeAllEnabledNodes()">探测全部启用节点</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>节点名称 / 地区</th>
+                    <th>接入地址</th>
+                    <th>协议 &amp; 优先级</th>
+                    <th>主控健康探测</th>
+                    <th>客户端覆盖</th>
+                    <th>活跃会话</th>
+                    <th>状态</th>
+                    <th style="width:270px;">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="relays-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- 最近自动选路记录 -->
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h3 class="card-title">最近自动选路记录</h3>
+                <div class="card-desc">展示最近 50 次远程会话自动计算的最优中继链路与备选节点</div>
+              </div>
+              <div class="toolbar-right">
+                <input id="route-search" class="search-input" type="search" placeholder="搜索设备 ID / 节点名称..." oninput="renderRoutesTable()" />
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width:180px;">时间</th>
+                    <th>连接双方 (被控 ↔ 主控)</th>
+                    <th>首选与备选节点</th>
+                    <th>选路策略</th>
+                    <th style="width:120px;">预估 RTT</th>
+                  </tr>
+                </thead>
+                <tbody id="routes-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             PANEL 2: 中继网关鉴权
+             ================================================================ -->
+        <section id="panel-gateway" class="hidden" style="display:flex;flex-direction:column;gap:20px;">
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label"><span>当前生效策略</span><span id="gw-mode-pill" class="badge info">—</span></div>
+              <div id="kpi-gw-mode" class="kpi-value" style="font-size:19px;">—</div>
+              <div class="kpi-sub">入口：wss://uu.chengyifei.top/signal</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label"><span>当前在线网关连接</span><span class="badge ok">实时</span></div>
+              <div id="kpi-gw-active" class="kpi-value">0</div>
+              <div id="kpi-gw-active-split" class="kpi-sub">账号认证 0 · 仅客户端密钥 0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label"><span>累计放行连接</span><span class="badge ok">已通过</span></div>
+              <div id="kpi-gw-accepted" class="kpi-value">0</div>
+              <div class="kpi-sub">进程启动以来合法接入总计</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label"><span>累计拦截连接</span><span class="badge off">已阻断</span></div>
+              <div id="kpi-gw-rejected" class="kpi-value">0</div>
+              <div id="kpi-gw-last-reject" class="kpi-sub">暂无拦截记录</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h3 class="card-title">信令中继鉴权策略</h3>
+                <div class="card-desc">控制哪些客户端可以接入中继信令网关，策略变更立即生效无需重启服务</div>
+              </div>
+              <div id="gw-mode-badge"></div>
+            </div>
+            <div class="card-body">
+              <div class="strategy-grid">
+                <div id="card-mode-a" class="strategy-card">
+                  <div>
+                    <h4>
+                      <span>方案 A · 专属客户端密钥</span>
+                      <span id="tag-mode-a" class="badge ok hidden">当前生效</span>
+                    </h4>
+                    <p>所有官方打包客户端只要携带内置客户端密钥即可接入中继，无需强制登录团队账号。适合过渡阶段或允许未登录设备临时远程。</p>
+                  </div>
+                  <button id="btn-mode-a" class="btn btn-secondary" onclick="setGatewayMode('client_key', false)">切换为方案 A</button>
+                </div>
+
+                <div id="card-mode-b" class="strategy-card">
+                  <div>
+                    <h4>
+                      <span>方案 B · 强制登录团队账号（平滑）</span>
+                      <span id="tag-mode-b" class="badge info hidden">当前生效</span>
+                    </h4>
+                    <p>新接入与重连设备必须同时具备客户端密钥 + 有效团队账号登录凭证。当前已在线的未登录连接保持不断开，直到其下次重连。</p>
+                  </div>
+                  <button id="btn-mode-b" class="btn btn-secondary" onclick="setGatewayMode('account_required', false)">切换为方案 B（平滑）</button>
+                </div>
+
+                <div class="strategy-card danger-card">
+                  <div>
+                    <h4>
+                      <span>方案 B · 强制登录并踢出未登录</span>
+                      <span class="badge off">高危操作</span>
+                    </h4>
+                    <p>立即切换为强制账号登录，并主动断开所有当前仅使用客户端密钥、未登录账号的活跃连接，适合紧急收口权限。</p>
+                  </div>
+                  <button class="btn btn-danger" onclick="setGatewayMode('account_required', true)">强制切换并立即踢出</button>
+                </div>
+              </div>
+
+              <div class="info-callout">
+                <span>提示：上述策略仅作用于新鉴权网关入口 <code class="mono">wss://uu.chengyifei.top/signal</code>（443 端口），修改后即刻生效。</span>
+                <span id="gw-stats" class="muted"></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h3 class="card-title">当前活跃网关连接</h3>
+                <div class="card-desc">实时展示已通过信令鉴权网关接入的客户端会话</div>
+              </div>
+              <div class="toolbar-right">
+                <input id="gw-search" class="search-input" type="search" placeholder="搜索设备信令 ID / 用户名 / IP..." oninput="renderGatewayTable()" />
+                <select id="gw-filter-auth" class="filter-select" onchange="renderGatewayTable()">
+                  <option value="">全部认证方式</option>
+                  <option value="account_token">客户端密钥 + 账号</option>
+                  <option value="client_key">仅客户端密钥</option>
                 </select>
               </div>
-              <div class="field"><label>SSH 主机 (公网 IP / 域名)</label><input id="sd-ssh-host" placeholder="1.2.3.4" /></div>
-              <div class="field" style="max-width:90px"><label>SSH 端口</label><input id="sd-ssh-port" type="number" min="1" max="65535" value="22" /></div>
-              <div class="field" style="max-width:110px"><label>SSH 用户名</label><input id="sd-ssh-user" value="root" /></div>
             </div>
-            <div class="row">
-              <div class="field"><label>SSH 密码（仅本次内存使用，绝不存库）</label><input id="sd-ssh-pass" type="password" autocomplete="off" placeholder="使用密码登录时填写" /></div>
-              <div class="field"><label>节点对外地址（留空则同 SSH 主机）</label><input id="sd-host" placeholder="留空自动使用 SSH 主机" /></div>
-              <div class="field"><label>Coturn EXTERNAL_IP（NAT机可填 公网/内网）</label><input id="sd-ext-ip" placeholder="留空自动使用节点对外地址" /></div>
-              <div class="field" style="max-width:100px"><label>TURN 端口</label><input id="sd-port" type="number" min="1" max="65535" value="3478" /></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width:90px;">连接 ID</th>
+                    <th>设备信令 ID</th>
+                    <th>认证方式</th>
+                    <th>所属账号</th>
+                    <th>来源 IP</th>
+                    <th style="width:190px;">连接时间</th>
+                  </tr>
+                </thead>
+                <tbody id="gw-conns-tbody"></tbody>
+              </table>
             </div>
-            <div class="field">
-              <label>SSH 私钥 PEM（可选，填了私钥可不填密码）</label>
-              <textarea id="sd-ssh-key" rows="3" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----&#10;...&#10;-----END OPENSSH PRIVATE KEY-----"></textarea>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             PANEL 3: 团队账号
+             ================================================================ -->
+        <section id="panel-users" class="hidden" style="display:flex;flex-direction:column;gap:20px;">
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label"><span>团队账号总数</span><span class="badge info">成员</span></div>
+              <div id="kpi-users-total" class="kpi-value">0</div>
+              <div id="kpi-users-admins" class="kpi-sub">管理员 0 名</div>
             </div>
-            <div class="row">
-              <div class="field" style="max-width:110px"><label>媒体最小端口</label><input id="sd-min-port" type="number" min="1024" max="65535" value="50000" /></div>
-              <div class="field" style="max-width:110px"><label>媒体最大端口</label><input id="sd-max-port" type="number" min="1024" max="65535" value="60000" /></div>
-              <div class="field" style="max-width:95px"><label>优先级</label><input id="sd-priority" type="number" min="1" max="1000" value="100" /></div>
-              <div class="field"><label>备注（可选）</label><input id="sd-note" placeholder="例如：100M BGP" /></div>
-              <button type="button" id="btn-ssh-deploy" style="margin-top:6px" onclick="startSSHDeploy()">一键 SSH 自动部署并纳管</button>
+            <div class="kpi-card">
+              <div class="kpi-label"><span>正常可用账号</span><span class="badge ok">启用</span></div>
+              <div id="kpi-users-active" class="kpi-value">0</div>
+              <div id="kpi-users-disabled" class="kpi-sub">已禁用 0 名</div>
             </div>
-            <div id="ssh-deploy-panel" class="hidden" style="margin-top:12px;background:#0f172a;color:#e2e8f0;border-radius:8px;padding:12px">
-              <div class="row" style="justify-content:space-between;margin-bottom:8px">
-                <strong id="ssh-deploy-title" style="font-size:13px">SSH 部署日志</strong>
-                <span id="ssh-deploy-badge" class="badge info">执行中</span>
+            <div class="kpi-card">
+              <div class="kpi-label"><span>关联设备总数</span><span class="badge neutral">资产</span></div>
+              <div id="kpi-users-devices" class="kpi-value">0</div>
+              <div class="kpi-sub">全部成员名下绑定与添加设备</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label"><span>当前登录管理员</span><span class="badge info">本机</span></div>
+              <div id="kpi-users-me" class="kpi-value" style="font-size:19px;">—</div>
+              <div class="kpi-sub">不可禁用或删除自身账号</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h3 class="card-title">新建团队账号</h3>
+                <div class="card-desc">直接为成员开通登录账号；也可前往「注册邀请码」让成员自助注册</div>
               </div>
-              <pre id="ssh-deploy-logs" class="mono" style="margin:0;font-size:12px;line-height:1.45;max-height:260px;overflow:auto;white-space:pre-wrap"></pre>
+            </div>
+            <div class="card-body">
+              <div class="form-grid-5" style="align-items:end;">
+                <div class="field">
+                  <label for="u-name">登录用户名 <span class="req">*</span></label>
+                  <input id="u-name" type="text" placeholder="3-32 位字母/数字/下划线" />
+                </div>
+                <div class="field">
+                  <label for="u-display">显示名称 <span class="opt-tag">选填</span></label>
+                  <input id="u-display" type="text" placeholder="如：张三 / 运维组" />
+                </div>
+                <div class="field">
+                  <label for="u-pass">初始密码 <span class="req">*</span></label>
+                  <input id="u-pass" type="password" placeholder="至少 6 位密码" autocomplete="new-password" />
+                </div>
+                <div class="field">
+                  <label for="u-role">账号角色</label>
+                  <select id="u-role">
+                    <option value="user">普通成员</option>
+                    <option value="admin">管理员</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>&nbsp;</label>
+                  <button class="btn btn-primary" onclick="createUser()">创建团队账号</button>
+                </div>
+              </div>
             </div>
           </div>
 
-          <div id="relay-add-manual" class="hidden">
-          <div class="row">
-            <div class="field"><label>节点名称</label><input id="r-name" placeholder="例如：香港 CN2 / 广州电信 / 东京 Vultr" /></div>
-            <div class="field" style="max-width:130px"><label>地区标签</label>
-              <select id="r-region">
-                <option value="cn">CN (中国大陆)</option>
-                <option value="hk">HK (中国香港)</option>
-                <option value="tw">TW (中国台湾)</option>
-                <option value="sg">SG (新加坡)</option>
-                <option value="jp">JP (日本)</option>
-                <option value="kr">KR (韩国)</option>
-                <option value="us">US (美国)</option>
-                <option value="eu">EU (欧洲)</option>
-                <option value="global">Global (全球)</option>
-              </select>
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h3 class="card-title">团队成员列表</h3>
+                <div class="card-desc">管理成员角色、密码、中继凭证与账号启停状态</div>
+              </div>
+              <div class="toolbar-right">
+                <input id="user-search" class="search-input" type="search" placeholder="搜索用户名 / 显示名..." oninput="renderUsersTable()" />
+                <select id="user-filter-role" class="filter-select" onchange="renderUsersTable()">
+                  <option value="">全部角色</option>
+                  <option value="admin">管理员</option>
+                  <option value="user">普通成员</option>
+                </select>
+                <select id="user-filter-status" class="filter-select" onchange="renderUsersTable()">
+                  <option value="">全部状态</option>
+                  <option value="active">正常</option>
+                  <option value="disabled">已禁用</option>
+                </select>
+              </div>
             </div>
-            <div class="field"><label>公网地址 (IP 或域名)</label><input id="r-host" oninput="updateDeployPreview()" placeholder="hk-relay.example.com" /></div>
-            <div class="field" style="max-width:110px"><label>TURN 端口</label><input id="r-port" oninput="updateDeployPreview()" type="number" min="1" max="65535" value="3478" /></div>
-          </div>
-          <div class="row">
-            <div class="field" style="flex:2"><label>Coturn 共享密钥 (COTURN_AUTH_SECRET，加密存库)</label><input id="r-secret" oninput="updateDeployPreview()" class="mono" placeholder="点击右侧生成 64 位随机密钥" /></div>
-            <button type="button" class="secondary" style="margin-top:6px" onclick="generateRelaySecret()">随机生成密钥</button>
-            <div class="field" style="max-width:100px"><label>优先级</label><input id="r-priority" type="number" min="1" max="1000" value="100" /></div>
-            <div class="field" style="max-width:110px"><label>软上限(0不限)</label><input id="r-maxsess" type="number" min="0" value="0" /></div>
-          </div>
-          <div class="row">
-            <div class="field"><label>备注 (运营商/带宽等)</label><input id="r-note" placeholder="例如：100Mbps BGP 跨境优化" /></div>
-            <label style="display:flex;align-items:center;gap:5px;margin-top:8px"><input type="checkbox" id="r-udp" checked /> UDP</label>
-            <label style="display:flex;align-items:center;gap:5px;margin-top:8px"><input type="checkbox" id="r-tcp" checked /> TCP</label>
-            <button style="margin-top:6px" onclick="createRelayNode()">添加节点</button>
-          </div>
-          <div id="relay-deploy-box" class="hidden" style="margin-top:12px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;padding:12px">
-            <div class="row" style="justify-content:space-between;margin-bottom:6px">
-              <strong style="font-size:13px">在目标中继服务器执行以下一键部署命令（自动装 Docker + 启动 Coturn + 放通本机防火墙）</strong>
-              <button type="button" class="sm" onclick="copyDeployCmd()">复制一键命令</button>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th style="width:70px;">ID</th>
+                    <th>登录名</th>
+                    <th>显示名</th>
+                    <th>角色</th>
+                    <th>关联设备</th>
+                    <th>状态</th>
+                    <th style="width:320px;">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="users-tbody"></tbody>
+              </table>
             </div>
-            <pre id="relay-deploy-cmd" class="mono" style="margin:0 0 10px 0;font-size:12px;white-space:pre-wrap;background:#0f172a;color:#e2e8f0;padding:10px;border-radius:6px"></pre>
-            <div class="row" style="justify-content:space-between;margin-bottom:6px">
-              <span style="font-size:12px;color:var(--muted)">或使用仓库 docker/relay-node/docker-compose.yml 搭配 .env：</span>
-              <button type="button" class="secondary sm" onclick="copyDeployEnv()">复制 .env</button>
-            </div>
-            <pre id="relay-deploy-env" class="mono" style="margin:0;font-size:12px;white-space:pre-wrap"></pre>
           </div>
-          </div>
-        </div>
+        </section>
 
-        <div id="node-cmd-modal" class="card hidden" style="border-color:var(--accent)">
-          <div class="row" style="justify-content:space-between;margin-bottom:8px">
-            <strong id="node-cmd-title" style="font-size:14px">节点一键部署命令</strong>
-            <div class="row">
-              <button type="button" class="sm" onclick="copyText(document.getElementById('node-cmd-text').textContent)">复制命令</button>
-              <button type="button" class="secondary sm" onclick="document.getElementById('node-cmd-modal').classList.add('hidden')">关闭</button>
+        <!-- ================================================================
+             PANEL 4: 注册邀请码
+             ================================================================ -->
+        <section id="panel-invites" class="hidden" style="display:flex;flex-direction:column;gap:20px;">
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label"><span>邀请码总数</span><span class="badge info">全部</span></div>
+              <div id="kpi-inv-total" class="kpi-value">0</div>
+              <div class="kpi-sub">历史累计生成的注册凭证</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label"><span>当前有效</span><span class="badge ok">可用</span></div>
+              <div id="kpi-inv-active" class="kpi-value">0</div>
+              <div class="kpi-sub">未作废、未过期且有余量</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label"><span>累计使用次数</span><span class="badge neutral">注册</span></div>
+              <div id="kpi-inv-used" class="kpi-value">0</div>
+              <div class="kpi-sub">通过邀请码注册成功的账号数</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label"><span>已失效 / 作废</span><span class="badge off">归档</span></div>
+              <div id="kpi-inv-inactive" class="kpi-value">0</div>
+              <div class="kpi-sub">已作废、已过期或已用完</div>
             </div>
           </div>
-          <pre id="node-cmd-text" class="mono" style="margin:0;font-size:12px;white-space:pre-wrap;background:#0f172a;color:#e2e8f0;padding:10px;border-radius:6px"></pre>
-        </div>
 
-        <div class="card">
-          <div class="row" style="justify-content:space-between;margin-bottom:8px">
-            <h3 style="margin:0;font-size:15px">已配置的中继节点池</h3>
-            <span id="relay-pool-summary" style="font-size:12px;color:var(--muted)"></span>
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h3 class="card-title">生成注册邀请码</h3>
+                <div class="card-desc">成员可在门户或客户端注册页凭邀请码自助注册账号</div>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="form-grid-5" style="align-items:end;">
+                <div class="field">
+                  <label for="i-note">用途备注 <span class="opt-tag">选填</span></label>
+                  <input id="i-note" type="text" placeholder="如：研发部新成员 / 临时外包" />
+                </div>
+                <div class="field">
+                  <label for="i-uses">可用次数</label>
+                  <input id="i-uses" type="number" value="1" min="1" />
+                </div>
+                <div class="field">
+                  <label for="i-hours">有效期（小时）</label>
+                  <input id="i-hours" type="number" value="72" min="0" placeholder="0 = 永不过期" />
+                </div>
+                <div class="field">
+                  <label for="i-role">授予角色</label>
+                  <select id="i-role">
+                    <option value="user">普通成员</option>
+                    <option value="admin">管理员</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>&nbsp;</label>
+                  <button class="btn btn-primary" onclick="createInvite()">生成邀请码</button>
+                </div>
+              </div>
+            </div>
           </div>
-          <table>
-            <thead><tr><th>名称 / 地区</th><th>地址</th><th>传输</th><th>健康探测</th><th>客户端测速数</th><th>活跃路由</th><th>状态</th><th>操作</th></tr></thead>
-            <tbody id="relays-tbody"></tbody>
-          </table>
-        </div>
 
-        <div class="card">
-          <h3 style="margin-top:0;font-size:15px">最近自动选路记录（最多 50 条）</h3>
-          <table>
-            <thead><tr><th>时间</th><th>被控端 ↔ 控制端</th><th>首选节点（及备选）</th><th>选路依据</th><th>估算总 RTT</th></tr></thead>
-            <tbody id="routes-tbody"></tbody>
-          </table>
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h3 class="card-title">邀请码列表</h3>
+                <div class="card-desc">复制分享给新成员，或随时作废未使用的邀请码</div>
+              </div>
+              <div class="toolbar-right">
+                <input id="inv-search" class="search-input" type="search" placeholder="搜索邀请码 / 备注..." oninput="renderInvitesTable()" />
+                <select id="inv-filter-status" class="filter-select" onchange="renderInvitesTable()">
+                  <option value="">全部状态</option>
+                  <option value="active">仅看有效</option>
+                  <option value="inactive">仅看已失效</option>
+                </select>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>邀请码</th>
+                    <th>备注</th>
+                    <th>授予角色</th>
+                    <th>已用 / 上限</th>
+                    <th>过期时间</th>
+                    <th>状态</th>
+                    <th style="width:160px;">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="invites-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================================================================
+             PANEL 5: 全部设备
+             ================================================================ -->
+        <section id="panel-devices" class="hidden" style="display:flex;flex-direction:column;gap:20px;">
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label"><span>设备记录总数</span><span class="badge info">资产</span></div>
+              <div id="kpi-dev-total" class="kpi-value">0</div>
+              <div class="kpi-sub">跨全部成员账号汇总</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label"><span>近期在线设备</span><span class="badge ok">活跃</span></div>
+              <div id="kpi-dev-online" class="kpi-value">0</div>
+              <div class="kpi-sub">最近心跳正常在线</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label"><span>本机绑定设备</span><span class="badge info">Owned</span></div>
+              <div id="kpi-dev-owned" class="kpi-value">0</div>
+              <div id="kpi-dev-manual" class="kpi-sub">手动添加 0 台</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label"><span>已托管免密凭据</span><span class="badge ok">免密</span></div>
+              <div id="kpi-dev-pwd" class="kpi-value">0</div>
+              <div class="kpi-sub">支持跨端一键免密远控</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <h3 class="card-title">全部成员设备清单</h3>
+                <div class="card-desc">支持按用户、设备 ID、主机名、分组、在线状态和来源快速筛选</div>
+              </div>
+              <div class="toolbar-right">
+                <input id="dev-search" class="search-input" type="search" placeholder="搜索用户 / 设备ID / 备注 / 主机名 / 分组..." oninput="renderDevicesTable()" />
+                <select id="dev-filter-online" class="filter-select" onchange="renderDevicesTable()">
+                  <option value="">全部在线状态</option>
+                  <option value="online">仅看在线</option>
+                  <option value="offline">仅看离线</option>
+                </select>
+                <select id="dev-filter-relation" class="filter-select" onchange="renderDevicesTable()">
+                  <option value="">全部来源</option>
+                  <option value="owned">本机绑定</option>
+                  <option value="manual">手动添加</option>
+                </select>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>所属账号</th>
+                    <th>设备 ID</th>
+                    <th>备注名</th>
+                    <th>主机名 / 系统</th>
+                    <th>分组</th>
+                    <th>来源</th>
+                    <th>免密凭据</th>
+                    <th>在线状态 / 最近活跃</th>
+                  </tr>
+                </thead>
+                <tbody id="devices-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- ========== Modal: Node One-Click Install Command ========== -->
+  <div id="node-cmd-modal" class="modal-backdrop hidden" onclick="if(event.target===this) closeNodeCmdModal()">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="node-cmd-title">节点一键部署命令</h3>
+        <button class="btn btn-ghost btn-sm" onclick="closeNodeCmdModal()">关闭 ✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="code-block-wrap">
+          <div class="code-block-bar" style="color:var(--ink-secondary);">
+            <strong>方式一：目标 Linux 服务器一键部署脚本</strong>
+            <button class="btn btn-primary btn-xs" onclick="copyText(document.getElementById('node-cmd-text').textContent, '已复制一键部署命令')">复制一键命令</button>
+          </div>
+          <pre id="node-cmd-text" class="code-pre"></pre>
         </div>
+        <div id="node-env-wrap" class="code-block-wrap hidden">
+          <div class="code-block-bar" style="color:var(--ink-secondary);">
+            <strong>方式二：Docker Compose .env 配置</strong>
+            <button class="btn btn-secondary btn-xs" onclick="copyText(document.getElementById('node-env-text').textContent, '已复制 .env 配置')">复制 .env</button>
+          </div>
+          <pre id="node-env-text" class="code-pre"></pre>
+        </div>
+        <div class="muted" style="font-size:12px;">
+          提示：脚本会自动安装/复用 Docker 并拉起 Coturn 容器；请确保云厂商安全组放通对应 TURN 端口（TCP+UDP）及 50000-60000（UDP）。
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-secondary" onclick="closeNodeCmdModal()">完成关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========== Modal: Reset User Password ========== -->
+  <div id="pwd-modal" class="modal-backdrop hidden" onclick="if(event.target===this) closePwdModal()">
+    <div class="modal modal-sm">
+      <div class="modal-head">
+        <h3 id="pwd-modal-title">重置用户密码</h3>
+        <button class="btn btn-ghost btn-sm" onclick="closePwdModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label for="pwd-new">新密码 <span class="req">*</span></label>
+          <input id="pwd-new" type="password" placeholder="请输入至少 6 位新密码" autocomplete="new-password" />
+        </div>
+        <div class="field">
+          <label for="pwd-confirm">确认新密码 <span class="req">*</span></label>
+          <input id="pwd-confirm" type="password" placeholder="再次输入新密码" autocomplete="new-password" />
+        </div>
+        <div id="pwd-modal-err" class="login-error hidden" style="margin-top:0;"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-secondary" onclick="closePwdModal()">取消</button>
+        <button id="btn-pwd-submit" class="btn btn-primary" onclick="submitResetPassword()">确认重置</button>
       </div>
     </div>
   </div>
@@ -292,12 +1874,102 @@
     const apiBase = window.location.pathname.replace(/\/admin\/?$/, '') + '/api/v1';
     let token = localStorage.getItem('cd_admin_token') || '';
     let me = null;
+    let activeTab = localStorage.getItem('cd_admin_tab') || 'relays';
+    let sshAuthMode = 'password';
+    let deployPollTimer = null;
+    let lastGeneratedNonceSecret = '';
+    let pwdResetTarget = null;
 
-    function showMsg(text, ok) {
-      const el = document.getElementById('banner');
-      el.textContent = text;
-      el.className = 'msg ' + (ok ? 'ok' : 'err');
-      if (ok) setTimeout(() => { el.className = 'msg'; }, 3500);
+    const state = {
+      users: [],
+      invites: [],
+      devices: [],
+      gateway: {},
+      relays: { nodes: [], recent_routes: [], active_enabled: false, max_ice_nodes: 3 },
+      deployJobs: []
+    };
+
+    const TAB_META = {
+      relays: {
+        title: '分布式中继节点',
+        subtitle: '部署多地域中继节点、实时探测健康状态并查看最优链路自动选路'
+      },
+      gateway: {
+        title: '中继网关鉴权',
+        subtitle: '管理信令中继接入策略与当前活跃客户端网关连接'
+      },
+      users: {
+        title: '团队账号管理',
+        subtitle: '创建团队成员、分配角色、重置登录密码或刷新中继凭证'
+      },
+      invites: {
+        title: '注册邀请码',
+        subtitle: '签发受控注册邀请码，支持次数、有效期与默认角色配置'
+      },
+      devices: {
+        title: '全部成员设备',
+        subtitle: '全局查看各成员绑定与手动添加设备、在线状态及免密托管情况'
+      }
+    };
+
+    const REGION_LABELS = {
+      cn: '中国大陆',
+      hk: '中国香港',
+      tw: '中国台湾',
+      sg: '新加坡',
+      jp: '日本',
+      kr: '韩国',
+      us: '美国',
+      eu: '欧洲',
+      global: '全球'
+    };
+
+    /* ========== Helpers ========== */
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+    }
+
+    function fmtTime(ts) {
+      if (!ts) return '—';
+      const d = new Date(ts * 1000);
+      return d.toLocaleString('zh-CN', { hour12: false });
+    }
+
+    function shellQuote(s) {
+      return "'" + String(s).replace(/'/g, "'\\''") + "'";
+    }
+
+    function showToast(text, ok = true) {
+      const stack = document.getElementById('toast-stack');
+      const el = document.createElement('div');
+      el.className = 'toast ' + (ok ? 'ok' : 'err');
+      el.innerHTML = `<span>${esc(text)}</span><button class="toast-close" aria-label="关闭">&times;</button>`;
+      el.querySelector('.toast-close').onclick = () => el.remove();
+      stack.appendChild(el);
+      setTimeout(() => { if (el.parentNode) el.remove(); }, ok ? 3800 : 6500);
+    }
+
+    async function copyText(text, successMsg) {
+      if (!text) return;
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+        }
+        showToast(successMsg || ('已复制：' + (text.length > 36 ? text.slice(0, 36) + '...' : text)), true);
+      } catch (e) {
+        showToast('复制失败，请手动选中复制', false);
+      }
     }
 
     async function api(path, opts = {}) {
@@ -309,170 +1981,152 @@
       return data;
     }
 
+    /* ========== Navigation & Auth ========== */
+    function toggleSidebar(force) {
+      const sb = document.getElementById('sidebar');
+      const ov = document.getElementById('sidebar-overlay');
+      const open = typeof force === 'boolean' ? force : !sb.classList.contains('open');
+      sb.classList.toggle('open', open);
+      ov.classList.toggle('open', open);
+    }
+
+    function switchTab(name) {
+      if (!TAB_META[name]) name = 'relays';
+      activeTab = name;
+      localStorage.setItem('cd_admin_tab', name);
+      Object.keys(TAB_META).forEach(t => {
+        document.getElementById('panel-' + t).classList.toggle('hidden', t !== name);
+        document.getElementById('tab-btn-' + t).classList.toggle('active', t === name);
+      });
+      document.getElementById('topbar-title').textContent = TAB_META[name].title;
+      document.getElementById('topbar-subtitle').textContent = TAB_META[name].subtitle;
+      toggleSidebar(false);
+    }
+
     async function login() {
+      const errEl = document.getElementById('login-error');
+      const btn = document.getElementById('btn-login');
+      const username = document.getElementById('l-user').value.trim();
+      const password = document.getElementById('l-pass').value;
+      errEl.classList.add('hidden');
+      if (!username || !password) {
+        errEl.textContent = '请输入管理员用户名和密码';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = '登录中...';
       try {
         const data = await api('/auth/login', {
           method: 'POST',
-          body: JSON.stringify({
-            username: document.getElementById('l-user').value.trim(),
-            password: document.getElementById('l-pass').value,
-            device_label: 'web-admin'
-          })
+          body: JSON.stringify({ username, password, device_label: 'web-admin' })
         });
-        if (data.user.role !== 'admin') throw new Error('仅管理员可访问管理后台');
+        if (!data.user || data.user.role !== 'admin') {
+          throw new Error('仅管理员账号可访问管理后台');
+        }
         token = data.access_token;
         localStorage.setItem('cd_admin_token', token);
         me = data.user;
-        enterMain();
+        document.getElementById('l-pass').value = '';
+        await enterMain();
       } catch (e) {
-        showMsg(e.message, false);
+        errEl.textContent = e.message;
+        errEl.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '登录管理后台';
       }
     }
 
     function logout() {
+      if (deployPollTimer) { clearInterval(deployPollTimer); deployPollTimer = null; }
       token = '';
       me = null;
       localStorage.removeItem('cd_admin_token');
       document.getElementById('main-view').classList.add('hidden');
-      document.getElementById('header-actions').style.display = 'none';
       document.getElementById('login-view').classList.remove('hidden');
-    }
-
-    function switchTab(name) {
-      ['users', 'invites', 'devices', 'gateway', 'relays'].forEach(t => {
-        document.getElementById('panel-' + t).classList.toggle('hidden', t !== name);
-        document.getElementById('tab-btn-' + t).classList.toggle('active', t === name);
-      });
     }
 
     async function enterMain() {
       document.getElementById('login-view').classList.add('hidden');
       document.getElementById('main-view').classList.remove('hidden');
-      document.getElementById('header-actions').style.display = 'flex';
-      document.getElementById('whoami').textContent = me.display_name + ' (@' + me.username + ')';
-      await refreshAll();
+      const displayName = me.display_name || me.username;
+      document.getElementById('whoami-name').textContent = displayName;
+      document.getElementById('whoami-handle').textContent = '@' + me.username;
+      document.getElementById('user-avatar').textContent = (displayName || 'A').slice(0, 1).toUpperCase();
+      document.getElementById('kpi-users-me').textContent = displayName;
+      switchTab(activeTab);
+      await refreshAll(false);
     }
 
-    function fmtTime(ts) {
-      if (!ts) return '—';
-      return new Date(ts * 1000).toLocaleString();
-    }
-
-    function esc(s) {
-      return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-    }
-
-    async function refreshAll() {
+    async function refreshAll(manualToast = false) {
+      const btn = document.getElementById('btn-refresh');
+      if (btn) { btn.disabled = true; btn.textContent = '同步中...'; }
       try {
-        const [uRes, iRes, dRes, gRes, rRes] = await Promise.all([
+        const [uRes, iRes, dRes, gRes, rRes, jRes] = await Promise.all([
           api('/admin/users'),
           api('/admin/invites'),
           api('/admin/devices'),
           api('/admin/signal-gateway'),
-          api('/admin/relay-nodes')
+          api('/admin/relay-nodes'),
+          api('/admin/relay-deploy-jobs').catch(() => ({ jobs: [] }))
         ]);
-        renderUsers(uRes.users || []);
-        renderInvites(iRes.invites || []);
-        renderDevices(dRes.devices || []);
-        renderGateway(gRes);
-        renderRelays(rRes);
+        state.users = uRes.users || [];
+        state.invites = iRes.invites || [];
+        state.devices = dRes.devices || [];
+        state.gateway = gRes || {};
+        state.relays = rRes || { nodes: [], recent_routes: [] };
+        state.deployJobs = jRes.jobs || [];
+
+        renderRelays();
+        renderGateway();
+        renderUsers();
+        renderInvites();
+        renderDevices();
+        renderDeployJobHistory();
+
+        const nowStr = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+        document.getElementById('last-sync-time').textContent = '已同步 ' + nowStr;
+        if (manualToast) showToast('控制台数据已刷新', true);
       } catch (e) {
-        if (/unauthorized|expired|invalid_token/i.test(e.message)) logout();
-        showMsg(e.message, false);
+        if (/unauthorized|expired|invalid_token/i.test(e.message)) {
+          logout();
+        }
+        showToast(e.message, false);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '刷新数据'; }
       }
     }
 
-    function renderUsers(users) {
-      document.getElementById('users-tbody').innerHTML = users.map(u => `
-        <tr>
-          <td>${u.id}</td>
-          <td class="mono">${esc(u.username)}</td>
-          <td>${esc(u.display_name)}</td>
-          <td><span class="badge ${u.role === 'admin' ? 'info' : 'ok'}">${u.role === 'admin' ? '管理员' : '成员'}</span></td>
-          <td>${u.device_count || 0}</td>
-          <td><span class="badge ${u.disabled ? 'off' : 'ok'}">${u.disabled ? '已禁用' : '正常'}</span></td>
-          <td class="row">
-            <button class="secondary sm" onclick="resetPassword(${u.id}, '${esc(u.username)}')">重置密码</button>
-            <button class="secondary sm" onclick="resetRelayToken(${u.id}, '${esc(u.username)}')">重置中继凭证</button>
-            ${u.id !== me.id ? `<button class="secondary sm" onclick="toggleDisable(${u.id}, ${!u.disabled})">${u.disabled ? '启用' : '禁用'}</button>` : ''}
-            ${u.id !== me.id ? `<button class="danger sm" onclick="deleteUser(${u.id}, '${esc(u.username)}')">删除</button>` : ''}
-          </td>
-        </tr>
-      `).join('');
-    }
-
-    function renderInvites(invites) {
-      const now = Math.floor(Date.now() / 1000);
-      document.getElementById('invites-tbody').innerHTML = invites.map(inv => {
-        const expired = inv.expires_at > 0 && now > inv.expires_at;
-        const exhausted = inv.max_uses > 0 && inv.used_count >= inv.max_uses;
-        const active = !inv.revoked && !expired && !exhausted;
-        const label = inv.revoked ? '已作废' : (expired ? '已过期' : (exhausted ? '已用完' : '有效'));
-        return `
-          <tr>
-            <td class="mono"><strong>${esc(inv.code)}</strong></td>
-            <td>${esc(inv.note || '—')}</td>
-            <td>${inv.role === 'admin' ? '管理员' : '成员'}</td>
-            <td>${inv.used_count} / ${inv.max_uses}</td>
-            <td>${inv.expires_at ? fmtTime(inv.expires_at) : '永不过期'}</td>
-            <td><span class="badge ${active ? 'ok' : 'off'}">${label}</span></td>
-            <td class="row">
-              <button class="secondary sm" onclick="copyText('${esc(inv.code)}')">复制</button>
-              ${active ? `<button class="danger sm" onclick="revokeInvite('${esc(inv.code)}')">作废</button>` : ''}
-            </td>
-          </tr>`;
-      }).join('');
-    }
-
-    function renderDevices(devices) {
-      document.getElementById('devices-tbody').innerHTML = devices.map(d => `
-        <tr>
-          <td class="mono">${esc(d.owner_username || d.owner_user_id)}</td>
-          <td class="mono">${esc(d.device_id)}</td>
-          <td>${esc(d.alias || '—')}</td>
-          <td>${esc(d.hostname || '—')} ${d.os ? '(' + esc(d.os) + ')' : ''}</td>
-          <td>${esc(d.group_name || '—')}</td>
-          <td><span class="badge ${d.relation === 'owned' ? 'info' : 'warn'}">${d.relation === 'owned' ? '本机绑定' : '手动添加'}</span></td>
-          <td><span class="badge ${d.has_password ? 'ok' : 'off'}">${d.has_password ? '已托管' : '未保存'}</span></td>
-          <td>${d.online_recent ? '<span class="badge ok">在线</span> ' : ''}${fmtTime(d.last_seen_at)}</td>
-        </tr>
-      `).join('');
-    }
-
-    function renderGateway(g) {
-      const isB = g.auth_mode === 'account_required';
-      document.getElementById('gw-mode-badge').innerHTML = isB
-        ? '<span class="badge info">方案 B（必须登录团队账号）</span>'
-        : '<span class="badge ok">方案 A（校验专属客户端密钥）</span>';
-      document.getElementById('btn-mode-a').className = isB ? 'secondary' : '';
-      document.getElementById('btn-mode-b').className = isB ? '' : 'secondary';
-      let stats = `当前在线 ${g.active_total || 0}（账号认证 ${g.active_account_authed || 0} / 仅密钥 ${g.active_client_key_only || 0}） · 累计放行 ${g.accepted_total || 0} · 拦截 ${g.rejected_total || 0}`;
-      if (g.last_rejected_at) {
-        stats += `（最近拦截：${esc(g.last_rejected_reason || '—')} @ ${esc(g.last_rejected_ip || '—')} ${fmtTime(g.last_rejected_at)}）`;
-      }
-      document.getElementById('gw-stats').textContent = stats;
-      const conns = g.connections || [];
-      document.getElementById('gw-conns-tbody').innerHTML = conns.length ? conns.map(c => `
-        <tr>
-          <td class="mono">#${c.id}</td>
-          <td class="mono">${esc(c.signal_id || '—')}</td>
-          <td><span class="badge ${c.auth_method === 'account_token' ? 'ok' : 'info'}">${c.auth_method === 'account_token' ? '客户端密钥 + 账号' : '仅客户端密钥'}</span></td>
-          <td class="mono">${esc(c.username || '未登录')}</td>
-          <td class="mono">${esc(c.remote_ip || '—')}</td>
-          <td>${fmtTime(c.connected_at)}</td>
-        </tr>
-      `).join('') : '<tr><td colspan="6" style="color:var(--muted)">暂无通过新网关接入的活跃连接</td></tr>';
-    }
-
-    let lastGeneratedNonceSecret = '';
-    let deployPollTimer = null;
-
+    /* ========== Module 1: Relay Nodes ========== */
     function switchRelayAddMode(mode) {
       const isSSH = mode === 'ssh';
       document.getElementById('relay-add-ssh').classList.toggle('hidden', !isSSH);
       document.getElementById('relay-add-manual').classList.toggle('hidden', isSSH);
-      document.getElementById('relay-mode-btn-ssh').className = isSSH ? 'sm' : 'secondary sm';
-      document.getElementById('relay-mode-btn-manual').className = isSSH ? 'secondary sm' : 'sm';
+      document.getElementById('relay-mode-btn-ssh').classList.toggle('active', isSSH);
+      document.getElementById('relay-mode-btn-manual').classList.toggle('active', !isSSH);
+    }
+
+    function switchSSHAuthMode(mode) {
+      sshAuthMode = mode === 'key' ? 'key' : 'password';
+      const isKey = sshAuthMode === 'key';
+      document.getElementById('ssh-auth-btn-pass').classList.toggle('active', !isKey);
+      document.getElementById('ssh-auth-btn-key').classList.toggle('active', isKey);
+      document.getElementById('ssh-auth-pass-wrap').classList.toggle('hidden', isKey);
+      document.getElementById('ssh-auth-passphrase-wrap').classList.toggle('hidden', !isKey);
+      document.getElementById('ssh-auth-key-wrap').classList.toggle('hidden', !isKey);
+    }
+
+    function resetSSHForm() {
+      ['sd-name', 'sd-note', 'sd-ssh-host', 'sd-ssh-pass', 'sd-ssh-key', 'sd-ssh-passphrase', 'sd-host', 'sd-ext-ip']
+        .forEach(id => { document.getElementById(id).value = ''; });
+      document.getElementById('sd-region').value = 'cn';
+      document.getElementById('sd-priority').value = '100';
+      document.getElementById('sd-ssh-port').value = '22';
+      document.getElementById('sd-ssh-user').value = 'root';
+      document.getElementById('sd-port').value = '3478';
+      document.getElementById('sd-min-port').value = '50000';
+      document.getElementById('sd-max-port').value = '60000';
     }
 
     async function generateRelaySecret() {
@@ -481,19 +2135,28 @@
         document.getElementById('r-secret').value = res.auth_secret;
         lastGeneratedNonceSecret = res.nonce_secret || '';
         updateDeployPreview();
-        showMsg('已生成随机 Coturn 密钥', true);
-      } catch (e) { showMsg(e.message, false); }
-    }
-
-    function shellQuote(s) {
-      return "'" + String(s).replace(/'/g, "'\\''") + "'";
+        showToast('已生成随机 Coturn 鉴权密钥', true);
+      } catch (e) {
+        showToast(e.message, false);
+      }
     }
 
     function updateDeployPreview() {
       const host = document.getElementById('r-host').value.trim() || 'YOUR_NODE_PUBLIC_IP';
       const port = parseInt(document.getElementById('r-port').value, 10) || 3478;
       const secret = document.getElementById('r-secret').value.trim();
-      if (!secret) return;
+      const emptyEl = document.getElementById('relay-deploy-empty');
+      const boxEl = document.getElementById('relay-deploy-box');
+      const badgeEl = document.getElementById('preview-status-badge');
+
+      if (!secret) {
+        emptyEl.classList.remove('hidden');
+        boxEl.classList.add('hidden');
+        badgeEl.className = 'badge warn';
+        badgeEl.textContent = '待填写密钥';
+        return;
+      }
+
       const scriptURL = window.location.origin + window.location.pathname.replace(/\/admin\/?$/, '') + '/relay-node/install.sh';
       const cmd = `curl -fsSL ${shellQuote(scriptURL)} | sudo bash -s -- --external-ip ${shellQuote(host)} --port ${port} --min-port 50000 --max-port 60000 --secret ${shellQuote(secret)}`;
       const envText = [
@@ -503,27 +2166,21 @@
         `MAX_PORT=60000`,
         `COTURN_AUTH_SECRET=${secret}`
       ].join('\n');
+
       document.getElementById('relay-deploy-cmd').textContent = cmd;
       document.getElementById('relay-deploy-env').textContent = envText;
-      document.getElementById('relay-deploy-box').classList.remove('hidden');
+      emptyEl.classList.add('hidden');
+      boxEl.classList.remove('hidden');
+      badgeEl.className = 'badge ok';
+      badgeEl.textContent = '命令已就绪';
     }
 
     function copyDeployCmd() {
-      copyText(document.getElementById('relay-deploy-cmd').textContent);
+      copyText(document.getElementById('relay-deploy-cmd').textContent, '已复制一键部署命令');
     }
 
     function copyDeployEnv() {
-      const text = document.getElementById('relay-deploy-env').textContent;
-      copyText(text);
-    }
-
-    async function showNodeInstallCmd(id) {
-      try {
-        const res = await api('/admin/relay-nodes/' + id + '/install-command');
-        document.getElementById('node-cmd-title').textContent = `节点「${res.node_name}」一键部署命令`;
-        document.getElementById('node-cmd-text').textContent = res.command;
-        document.getElementById('node-cmd-modal').classList.remove('hidden');
-      } catch (e) { showMsg(e.message, false); }
+      copyText(document.getElementById('relay-deploy-env').textContent, '已复制 .env 配置');
     }
 
     async function startSSHDeploy() {
@@ -534,8 +2191,9 @@
         ssh_host: document.getElementById('sd-ssh-host').value.trim(),
         ssh_port: parseInt(document.getElementById('sd-ssh-port').value, 10) || 22,
         ssh_user: document.getElementById('sd-ssh-user').value.trim() || 'root',
-        ssh_password: document.getElementById('sd-ssh-pass').value,
-        ssh_private_key: document.getElementById('sd-ssh-key').value.trim(),
+        ssh_password: sshAuthMode === 'password' ? document.getElementById('sd-ssh-pass').value : '',
+        ssh_private_key: sshAuthMode === 'key' ? document.getElementById('sd-ssh-key').value.trim() : '',
+        ssh_passphrase: sshAuthMode === 'key' ? document.getElementById('sd-ssh-passphrase').value : '',
         host: document.getElementById('sd-host').value.trim(),
         external_ip: document.getElementById('sd-ext-ip').value.trim(),
         port: parseInt(document.getElementById('sd-port').value, 10) || 3478,
@@ -544,45 +2202,96 @@
         priority: parseInt(document.getElementById('sd-priority').value, 10) || 100,
         note: document.getElementById('sd-note').value.trim()
       };
-      if (!payload.ssh_host) { showMsg('请填写 SSH 主机地址', false); return; }
-      if (!payload.ssh_password && !payload.ssh_private_key) { showMsg('请填写 SSH 密码或私钥', false); return; }
+
+      if (!payload.ssh_host) {
+        showToast('请填写 SSH 主机 IP 或域名', false);
+        document.getElementById('sd-ssh-host').focus();
+        return;
+      }
+      if (sshAuthMode === 'password' && !payload.ssh_password) {
+        showToast('请填写 SSH 登录密码', false);
+        document.getElementById('sd-ssh-pass').focus();
+        return;
+      }
+      if (sshAuthMode === 'key' && !payload.ssh_private_key) {
+        showToast('请粘贴 SSH 私钥内容', false);
+        document.getElementById('sd-ssh-key').focus();
+        return;
+      }
+
       btn.disabled = true;
+      btn.textContent = '部署任务启动中...';
       try {
-        const res = await api('/admin/relay-nodes/ssh-deploy', { method: 'POST', body: JSON.stringify(payload) });
-        // Immediately clear sensitive inputs from DOM memory.
+        const res = await api('/admin/relay-nodes/ssh-deploy', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
         document.getElementById('sd-ssh-pass').value = '';
         document.getElementById('sd-ssh-key').value = '';
+        document.getElementById('sd-ssh-passphrase').value = '';
         renderDeployJob(res.job);
         pollDeployJob(res.job.id);
+        showToast('SSH 自动部署任务已启动，正在实时输出日志', true);
       } catch (e) {
         btn.disabled = false;
-        showMsg(e.message, false);
+        btn.textContent = '开始 SSH 自动部署';
+        showToast(e.message, false);
       }
     }
 
     function renderDeployJob(job) {
+      if (!job) return;
       const panel = document.getElementById('ssh-deploy-panel');
       panel.classList.remove('hidden');
       document.getElementById('ssh-deploy-title').textContent =
-        `SSH 部署任务 #${job.id} · ${job.node_name} (${job.ssh_host}) · 阶段：${job.step || '—'}`;
+        `SSH 部署任务 #${job.id} · ${job.node_name || '未命名节点'} (${job.ssh_host || '—'}) · 阶段：${job.step || '初始化'}`;
       const badge = document.getElementById('ssh-deploy-badge');
       if (job.status === 'succeeded') {
         badge.className = 'badge ok';
-        badge.textContent = job.health && job.health.healthy ? `部署成功 · RTT ${job.health.master_rtt_ms}ms` : '已启动（待放通安全组）';
+        badge.textContent = job.health && job.health.healthy
+          ? `部署成功 · RTT ${job.health.master_rtt_ms}ms`
+          : '容器已启动（请核查安全组）';
       } else if (job.status === 'failed') {
         badge.className = 'badge off';
         badge.textContent = '部署失败';
       } else {
         badge.className = 'badge info';
-        badge.textContent = '部署中...';
+        badge.textContent = '执行中...';
       }
       const logEl = document.getElementById('ssh-deploy-logs');
       logEl.textContent = job.logs || '正在连接目标服务器...';
       logEl.scrollTop = logEl.scrollHeight;
     }
 
+    function renderDeployJobHistory() {
+      const jobs = state.deployJobs || [];
+      const bar = document.getElementById('ssh-deploy-history');
+      if (!jobs.length) {
+        bar.classList.add('hidden');
+        return;
+      }
+      bar.classList.remove('hidden');
+      bar.innerHTML = '<span>最近 SSH 任务：</span>' + jobs.slice(0, 6).map(j => {
+        const dotColor = j.status === 'succeeded' ? '#22c55e' : (j.status === 'failed' ? '#ef4444' : '#3b82f6');
+        return `<button type="button" class="job-chip" onclick="inspectDeployJob('${esc(j.id)}')">` +
+          `<span class="dot" style="background:${dotColor};"></span>` +
+          `<span>${esc(j.node_name || j.ssh_host)} (${esc(j.status)})</span></button>`;
+      }).join('');
+    }
+
+    async function inspectDeployJob(jobId) {
+      try {
+        const res = await api('/admin/relay-deploy-jobs/' + encodeURIComponent(jobId));
+        renderDeployJob(res.job);
+      } catch (e) {
+        showToast(e.message, false);
+      }
+    }
+
     function pollDeployJob(jobId) {
       if (deployPollTimer) clearInterval(deployPollTimer);
+      const btn = document.getElementById('btn-ssh-deploy');
+      btn.textContent = '正在部署中...';
       deployPollTimer = setInterval(async () => {
         try {
           const res = await api('/admin/relay-deploy-jobs/' + encodeURIComponent(jobId));
@@ -590,85 +2299,41 @@
           if (res.job.status !== 'running') {
             clearInterval(deployPollTimer);
             deployPollTimer = null;
-            document.getElementById('btn-ssh-deploy').disabled = false;
+            btn.disabled = false;
+            btn.textContent = '开始 SSH 自动部署';
             if (res.job.status === 'succeeded') {
-              showMsg('SSH 自动部署完成，节点已入库！', true);
-              await refreshAll();
+              showToast('SSH 自动部署完成，节点已入库并探测！', true);
+              await refreshAll(false);
             } else {
-              showMsg('SSH 部署失败：' + (res.job.error || '请查看日志'), false);
+              showToast('SSH 部署失败：' + (res.job.error || '请查看部署日志'), false);
+              await refreshAll(false);
             }
           }
         } catch (e) {
           clearInterval(deployPollTimer);
           deployPollTimer = null;
-          document.getElementById('btn-ssh-deploy').disabled = false;
-          showMsg(e.message, false);
+          btn.disabled = false;
+          btn.textContent = '开始 SSH 自动部署';
+          showToast(e.message, false);
         }
       }, 1200);
     }
 
-    function renderRelays(r) {
-      const nodes = r.nodes || [];
-      const routes = r.recent_routes || [];
-      document.getElementById('relay-pool-summary').textContent =
-        `共 ${nodes.length} 个节点 · 分布式调度：${r.active_enabled ? '已生效（单会话最多下发 ' + (r.max_ice_nodes || 3) + ' 个最优节点）' : '未启用（回退主控默认 Coturn）'}`;
-
-      document.getElementById('relays-tbody').innerHTML = nodes.length ? nodes.map(n => {
-        const h = n.health || {};
-        let healthHtml = '<span class="badge warn">待探测</span>';
-        if (h.probed) {
-          if (h.healthy) {
-            healthHtml = `<span class="badge ok">健康 ${h.master_rtt_ms > 0 ? h.master_rtt_ms + 'ms' : ''}</span>` +
-              `<div style="font-size:11px;color:var(--muted)">${h.udp_ok ? 'UDP✓' : 'UDP×'} ${h.tcp_ok ? 'TCP✓' : 'TCP×'}</div>`;
-          } else {
-            healthHtml = `<span class="badge off">异常(熔断)</span>` +
-              `<div style="font-size:11px;color:var(--danger)" title="${esc(h.last_error || '')}">${esc((h.last_error || 'unreachable').slice(0, 32))}</div>`;
-          }
-        }
-        const proto = [n.supports_udp ? 'UDP' : '', n.supports_tcp ? 'TCP' : ''].filter(Boolean).join('/');
-        return `
-          <tr>
-            <td><strong>${esc(n.name)}</strong> ${n.is_master ? '<span class="badge ok">主控内置</span> ' : ''}<span class="badge info">${esc((n.region || 'global').toUpperCase())}</span>${n.note ? `<div style="font-size:11px;color:var(--muted)">${esc(n.note)}</div>` : ''}</td>
-            <td class="mono">${esc(n.host)}:${n.port}</td>
-            <td>${esc(proto)} <span style="font-size:11px;color:var(--muted)">P${n.priority}</span></td>
-            <td>${healthHtml}</td>
-            <td>${n.client_probe_count || 0} 台</td>
-            <td>${n.active_sessions || 0}${n.max_sessions > 0 ? '/' + n.max_sessions : ''}</td>
-            <td><span class="badge ${n.enabled ? 'ok' : 'off'}">${n.enabled ? '启用' : '停用'}</span></td>
-            <td class="row">
-              <button class="secondary sm" onclick="probeRelayNode(${n.id})">探测</button>
-              <button class="secondary sm" onclick="showNodeInstallCmd(${n.id})">一键命令</button>
-              <button class="secondary sm" onclick="toggleRelayNode(${n.id}, ${!n.enabled})">${n.enabled ? '停用' : '启用'}</button>
-              <button class="danger sm" onclick="deleteRelayNode(${n.id}, '${esc(n.name)}')">删除</button>
-            </td>
-          </tr>
-        `;
-      }).join('') : '<tr><td colspan="8" style="color:var(--muted)">尚未添加中继节点，当前使用主控本地默认 Coturn。</td></tr>';
-
-      const stratLabel = {
-        both_probed: '双端实测 RTT',
-        single_probed: '单端实测 RTT',
-        multi_region_ice: '多区 ICE 竞速'
-      };
-      document.getElementById('routes-tbody').innerHTML = routes.length ? routes.map(rt => `
-        <tr>
-          <td>${fmtTime(rt.timestamp)}</td>
-          <td class="mono">${esc(rt.transmission_id)} ↔ ${esc(rt.controller_id)}</td>
-          <td><strong>${esc(rt.primary_name)}</strong> <span class="badge info">${esc((rt.primary_region || '').toUpperCase())}</span>${(rt.node_names || []).length > 1 ? `<div style="font-size:11px;color:var(--muted)">备选：${esc(rt.node_names.slice(1).join(' → '))}</div>` : ''}</td>
-          <td><span class="badge ${rt.strategy === 'both_probed' ? 'ok' : 'info'}">${esc(stratLabel[rt.strategy] || rt.strategy)}</span></td>
-          <td class="mono">${rt.estimated_rtt_ms > 0 ? rt.estimated_rtt_ms + ' ms' : '—'}</td>
-        </tr>
-      `).join('') : '<tr><td colspan="5" style="color:var(--muted)">暂无分布式选路记录</td></tr>';
-    }
-
     async function createRelayNode() {
+      const name = document.getElementById('r-name').value.trim();
+      const host = document.getElementById('r-host').value.trim();
+      const secret = document.getElementById('r-secret').value.trim();
+      if (!name) { showToast('请填写节点名称', false); document.getElementById('r-name').focus(); return; }
+      if (!host) { showToast('请填写节点公网 IP 或域名', false); document.getElementById('r-host').focus(); return; }
+      if (!secret) { showToast('请先生成或填写 Coturn 鉴权密钥', false); document.getElementById('r-secret').focus(); return; }
+
       try {
         const payload = {
-          name: document.getElementById('r-name').value.trim(),
+          name,
           region: document.getElementById('r-region').value,
-          host: document.getElementById('r-host').value.trim(),
+          host,
           port: parseInt(document.getElementById('r-port').value, 10) || 3478,
-          auth_secret: document.getElementById('r-secret').value.trim(),
+          auth_secret: secret,
           priority: parseInt(document.getElementById('r-priority').value, 10) || 100,
           max_sessions: parseInt(document.getElementById('r-maxsess').value, 10) || 0,
           note: document.getElementById('r-note').value.trim(),
@@ -681,104 +2346,539 @@
         document.getElementById('r-name').value = '';
         document.getElementById('r-host').value = '';
         document.getElementById('r-note').value = '';
-        showMsg('中继节点已添加，主控正在探测连通性', true);
-        await refreshAll();
-      } catch (e) { showMsg(e.message, false); }
+        showToast('中继节点已保存，主控正在探测连通性', true);
+        await refreshAll(false);
+      } catch (e) {
+        showToast(e.message, false);
+      }
+    }
+
+    function renderRelays() {
+      const r = state.relays || {};
+      const nodes = r.nodes || [];
+      const enabledCount = nodes.filter(n => n.enabled).length;
+      const healthyCount = nodes.filter(n => n.enabled && n.health && n.health.probed && n.health.healthy).length;
+      const totalSessions = nodes.reduce((acc, n) => acc + (n.active_sessions || 0), 0);
+      const totalProbes = nodes.reduce((acc, n) => acc + (n.client_probe_count || 0), 0);
+
+      document.getElementById('nav-badge-relays').textContent = `${healthyCount}/${nodes.length}`;
+      document.getElementById('kpi-relay-total').textContent = nodes.length;
+      document.getElementById('kpi-relay-enabled').textContent = `已启用 ${enabledCount} 个 · 停用 ${nodes.length - enabledCount} 个`;
+      document.getElementById('kpi-relay-healthy').textContent = healthyCount;
+      document.getElementById('kpi-relay-unhealthy').textContent = `异常或待探测 ${Math.max(0, enabledCount - healthyCount)} 个`;
+      document.getElementById('kpi-relay-sessions').textContent = totalSessions;
+      document.getElementById('kpi-relay-probes').textContent = `客户端探针覆盖 ${totalProbes} 台次`;
+
+      const schedBadge = document.getElementById('kpi-relay-sched-badge');
+      if (r.active_enabled) {
+        schedBadge.className = 'badge ok';
+        schedBadge.textContent = '已生效';
+        document.getElementById('kpi-relay-sched').textContent = '多节点最优竞速';
+        document.getElementById('kpi-relay-sched-sub').textContent = `单会话最多下发 ${r.max_ice_nodes || 3} 个最优 ICE 节点`;
+      } else {
+        schedBadge.className = 'badge warn';
+        schedBadge.textContent = '回退模式';
+        document.getElementById('kpi-relay-sched').textContent = '主控默认 Coturn';
+        document.getElementById('kpi-relay-sched-sub').textContent = '启用至少 1 个节点后自动开启分布式选路';
+      }
+
+      document.getElementById('relay-pool-summary').textContent =
+        `共 ${nodes.length} 个节点（健康 ${healthyCount} / 启用 ${enabledCount}） · 单会话最多下发 ${r.max_ice_nodes || 3} 个节点`;
+
+      renderRelaysTable();
+      renderRoutesTable();
+    }
+
+    function renderRelaysTable() {
+      const q = (document.getElementById('relay-search').value || '').trim().toLowerCase();
+      const regionFilter = document.getElementById('relay-filter-region').value;
+      const nodes = (state.relays.nodes || []).filter(n => {
+        if (regionFilter && (n.region || 'global').toLowerCase() !== regionFilter) return false;
+        if (!q) return true;
+        const hay = `${n.name} ${n.host} ${n.region} ${n.note || ''}`.toLowerCase();
+        return hay.includes(q);
+      });
+
+      const tbody = document.getElementById('relays-tbody');
+      if (!nodes.length) {
+        tbody.innerHTML = `<tr class="empty-row"><td colspan="8">${(state.relays.nodes || []).length ? '没有匹配筛选条件的中继节点' : '尚未添加中继节点，当前回退使用主控默认 Coturn'}</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = nodes.map(n => {
+        const h = n.health || {};
+        const reg = (n.region || 'global').toLowerCase();
+        const regLabel = REGION_LABELS[reg] ? `${reg.toUpperCase()} · ${REGION_LABELS[reg]}` : reg.toUpperCase();
+        let healthHtml = '<span class="badge warn"><span class="dot"></span>待探测</span>';
+        if (h.probed) {
+          if (h.healthy) {
+            healthHtml = `<span class="badge ok"><span class="dot"></span>健康 ${h.master_rtt_ms > 0 ? h.master_rtt_ms + 'ms' : ''}</span>` +
+              `<div class="cell-sub mono">${h.udp_ok ? 'UDP ✓' : 'UDP ×'} · ${h.tcp_ok ? 'TCP ✓' : 'TCP ×'}</div>`;
+          } else {
+            healthHtml = `<span class="badge off"><span class="dot"></span>异常（熔断）</span>` +
+              `<div class="cell-sub" style="color:var(--danger);" title="${esc(h.last_error || '')}">${esc((h.last_error || 'unreachable').slice(0, 38))}</div>`;
+          }
+        }
+        const proto = [n.supports_udp ? 'UDP' : '', n.supports_tcp ? 'TCP' : ''].filter(Boolean).join(' / ') || '—';
+        return `
+          <tr>
+            <td>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <strong>${esc(n.name)}</strong>
+                ${n.is_master ? '<span class="badge ok">主控内置</span>' : ''}
+                <span class="badge info">${esc(regLabel)}</span>
+              </div>
+              ${n.note ? `<div class="cell-sub">${esc(n.note)}</div>` : ''}
+            </td>
+            <td class="mono">${esc(n.host)}:${n.port}</td>
+            <td>
+              <div>${esc(proto)}</div>
+              <div class="cell-sub">优先级 P${n.priority}</div>
+            </td>
+            <td>${healthHtml}</td>
+            <td>${n.client_probe_count || 0} 台</td>
+            <td class="mono">${n.active_sessions || 0}${n.max_sessions > 0 ? ' / ' + n.max_sessions : ' / ∞'}</td>
+            <td><span class="badge ${n.enabled ? 'ok' : 'neutral'}">${n.enabled ? '已启用' : '已停用'}</span></td>
+            <td>
+              <div class="cell-actions">
+                <button class="btn btn-secondary btn-xs" onclick="probeRelayNode(${n.id})">探测</button>
+                <button class="btn btn-secondary btn-xs" onclick="showNodeInstallCmd(${n.id})">一键命令</button>
+                <button class="btn btn-secondary btn-xs" onclick="toggleRelayNode(${n.id}, ${!n.enabled})">${n.enabled ? '停用' : '启用'}</button>
+                <button class="btn btn-danger-soft btn-xs" onclick="deleteRelayNode(${n.id}, '${esc(n.name)}')">删除</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderRoutesTable() {
+      const q = (document.getElementById('route-search').value || '').trim().toLowerCase();
+      const routes = (state.relays.recent_routes || []).filter(rt => {
+        if (!q) return true;
+        const hay = `${rt.transmission_id} ${rt.controller_id} ${rt.primary_name} ${(rt.node_names || []).join(' ')}`.toLowerCase();
+        return hay.includes(q);
+      });
+      const stratLabel = {
+        both_probed: '双端实测 RTT',
+        single_probed: '单端实测 RTT',
+        multi_region_ice: '多区 ICE 竞速'
+      };
+      const tbody = document.getElementById('routes-tbody');
+      if (!routes.length) {
+        tbody.innerHTML = `<tr class="empty-row"><td colspan="5">${(state.relays.recent_routes || []).length ? '无匹配的选路记录' : '暂无分布式选路记录'}</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = routes.map(rt => `
+        <tr>
+          <td class="mono">${fmtTime(rt.timestamp)}</td>
+          <td class="mono">${esc(rt.transmission_id)} <span class="muted">↔</span> ${esc(rt.controller_id)}</td>
+          <td>
+            <div><strong>${esc(rt.primary_name)}</strong> <span class="badge info">${esc((rt.primary_region || '').toUpperCase())}</span></div>
+            ${(rt.node_names || []).length > 1 ? `<div class="cell-sub">备选链路：${esc(rt.node_names.slice(1).join(' → '))}</div>` : ''}
+          </td>
+          <td><span class="badge ${rt.strategy === 'both_probed' ? 'ok' : 'info'}">${esc(stratLabel[rt.strategy] || rt.strategy)}</span></td>
+          <td class="mono"><strong>${rt.estimated_rtt_ms > 0 ? rt.estimated_rtt_ms + ' ms' : '—'}</strong></td>
+        </tr>
+      `).join('');
     }
 
     async function probeRelayNode(id) {
       try {
         const res = await api('/admin/relay-nodes/' + id + '/probe', { method: 'POST' });
         const h = res.health || {};
-        showMsg(h.healthy ? `探测成功：主控 RTT ${h.master_rtt_ms}ms (UDP:${h.udp_ok ? '✓' : '×'} TCP:${h.tcp_ok ? '✓' : '×'})` : `探测失败：${h.last_error || '不可达'}`, !!h.healthy);
-        await refreshAll();
-      } catch (e) { showMsg(e.message, false); }
+        showToast(
+          h.healthy
+            ? `探测成功：主控 RTT ${h.master_rtt_ms}ms (UDP:${h.udp_ok ? '✓' : '×'} TCP:${h.tcp_ok ? '✓' : '×'})`
+            : `探测失败：${h.last_error || '节点不可达'}`,
+          !!h.healthy
+        );
+        await refreshAll(false);
+      } catch (e) {
+        showToast(e.message, false);
+      }
+    }
+
+    async function probeAllEnabledNodes() {
+      const enabledNodes = (state.relays.nodes || []).filter(n => n.enabled);
+      if (!enabledNodes.length) {
+        showToast('当前没有已启用的中继节点', false);
+        return;
+      }
+      const btn = document.getElementById('btn-probe-all');
+      btn.disabled = true;
+      btn.textContent = `正在探测 (${enabledNodes.length})...`;
+      let okCount = 0;
+      try {
+        await Promise.all(enabledNodes.map(async n => {
+          try {
+            const res = await api('/admin/relay-nodes/' + n.id + '/probe', { method: 'POST' });
+            if (res.health && res.health.healthy) okCount++;
+          } catch (_) {}
+        }));
+        showToast(`批量探测完成：${okCount} / ${enabledNodes.length} 个节点健康可用`, okCount === enabledNodes.length);
+        await refreshAll(false);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '探测全部启用节点';
+      }
+    }
+
+    async function showNodeInstallCmd(id) {
+      try {
+        const res = await api('/admin/relay-nodes/' + id + '/install-command');
+        document.getElementById('node-cmd-title').textContent = `节点「${res.node_name}」一键部署命令`;
+        document.getElementById('node-cmd-text').textContent = res.command || '';
+        const envWrap = document.getElementById('node-env-wrap');
+        if (res.env_text) {
+          document.getElementById('node-env-text').textContent = res.env_text;
+          envWrap.classList.remove('hidden');
+        } else {
+          envWrap.classList.add('hidden');
+        }
+        document.getElementById('node-cmd-modal').classList.remove('hidden');
+      } catch (e) {
+        showToast(e.message, false);
+      }
+    }
+
+    function closeNodeCmdModal() {
+      document.getElementById('node-cmd-modal').classList.add('hidden');
     }
 
     async function toggleRelayNode(id, enabled) {
       try {
         await api('/admin/relay-nodes/' + id, { method: 'PATCH', body: JSON.stringify({ enabled }) });
-        showMsg(enabled ? '节点已启用' : '节点已停用', true);
-        await refreshAll();
-      } catch (e) { showMsg(e.message, false); }
+        showToast(enabled ? '中继节点已启用' : '中继节点已停用', true);
+        await refreshAll(false);
+      } catch (e) {
+        showToast(e.message, false);
+      }
     }
 
     async function deleteRelayNode(id, name) {
-      if (!confirm('确认删除中继节点「' + name + '」？')) return;
+      if (!confirm('确认删除中继节点「' + name + '」？此操作不会删除目标服务器上的容器，仅将其移出调度池。')) return;
       try {
         await api('/admin/relay-nodes/' + id, { method: 'DELETE' });
-        showMsg('已删除节点 ' + name, true);
-        await refreshAll();
-      } catch (e) { showMsg(e.message, false); }
+        showToast('已删除中继节点 ' + name, true);
+        await refreshAll(false);
+      } catch (e) {
+        showToast(e.message, false);
+      }
+    }
+
+    /* ========== Module 2: Signal Gateway ========== */
+    function renderGateway() {
+      const g = state.gateway || {};
+      const isB = g.auth_mode === 'account_required';
+
+      document.getElementById('nav-badge-gateway').textContent = g.active_total || 0;
+      document.getElementById('gw-mode-pill').className = 'badge ' + (isB ? 'info' : 'ok');
+      document.getElementById('gw-mode-pill').textContent = isB ? '方案 B' : '方案 A';
+      document.getElementById('kpi-gw-mode').textContent = isB ? '强制登录团队账号' : '校验专属客户端密钥';
+      document.getElementById('kpi-gw-active').textContent = g.active_total || 0;
+      document.getElementById('kpi-gw-active-split').textContent =
+        `账号认证 ${g.active_account_authed || 0} · 仅客户端密钥 ${g.active_client_key_only || 0}`;
+      document.getElementById('kpi-gw-accepted').textContent = g.accepted_total || 0;
+      document.getElementById('kpi-gw-rejected').textContent = g.rejected_total || 0;
+      document.getElementById('kpi-gw-last-reject').textContent = g.last_rejected_at
+        ? `${g.last_rejected_reason || 'rejected'} @ ${g.last_rejected_ip || '—'} (${fmtTime(g.last_rejected_at)})`
+        : '暂无拦截记录';
+
+      document.getElementById('gw-mode-badge').innerHTML = isB
+        ? '<span class="badge info">当前生效：方案 B（必须登录团队账号）</span>'
+        : '<span class="badge ok">当前生效：方案 A（专属客户端密钥）</span>';
+
+      document.getElementById('card-mode-a').classList.toggle('active', !isB);
+      document.getElementById('card-mode-b').classList.toggle('active', isB);
+      document.getElementById('tag-mode-a').classList.toggle('hidden', isB);
+      document.getElementById('tag-mode-b').classList.toggle('hidden', !isB);
+
+      const btnA = document.getElementById('btn-mode-a');
+      const btnB = document.getElementById('btn-mode-b');
+      btnA.className = isB ? 'btn btn-secondary' : 'btn btn-primary';
+      btnA.textContent = isB ? '切换为方案 A' : '当前已启用方案 A';
+      btnB.className = isB ? 'btn btn-primary' : 'btn btn-secondary';
+      btnB.textContent = isB ? '当前已启用方案 B' : '切换为方案 B（平滑）';
+
+      document.getElementById('gw-stats').textContent =
+        `活跃 ${g.active_total || 0} · 累计放行 ${g.accepted_total || 0} · 拦截 ${g.rejected_total || 0}`;
+
+      renderGatewayTable();
+    }
+
+    function renderGatewayTable() {
+      const q = (document.getElementById('gw-search').value || '').trim().toLowerCase();
+      const authFilter = document.getElementById('gw-filter-auth').value;
+      const conns = (state.gateway.connections || []).filter(c => {
+        if (authFilter === 'account_token' && c.auth_method !== 'account_token') return false;
+        if (authFilter === 'client_key' && c.auth_method === 'account_token') return false;
+        if (!q) return true;
+        const hay = `#${c.id} ${c.signal_id || ''} ${c.username || ''} ${c.remote_ip || ''}`.toLowerCase();
+        return hay.includes(q);
+      });
+
+      const tbody = document.getElementById('gw-conns-tbody');
+      if (!conns.length) {
+        tbody.innerHTML = `<tr class="empty-row"><td colspan="6">${(state.gateway.connections || []).length ? '无匹配的活跃连接' : '暂无通过新鉴权网关接入的活跃连接'}</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = conns.map(c => `
+        <tr>
+          <td class="mono">#${c.id}</td>
+          <td class="mono"><strong>${esc(c.signal_id || '—')}</strong></td>
+          <td><span class="badge ${c.auth_method === 'account_token' ? 'ok' : 'info'}">${c.auth_method === 'account_token' ? '客户端密钥 + 账号' : '仅客户端密钥'}</span></td>
+          <td class="mono">${esc(c.username || '未登录')}</td>
+          <td class="mono">${esc(c.remote_ip || '—')}</td>
+          <td class="mono">${fmtTime(c.connected_at)}</td>
+        </tr>
+      `).join('');
     }
 
     async function setGatewayMode(mode, disconnectAnonymous) {
       if (mode === 'account_required' && !confirm(disconnectAnonymous
-        ? '确认切换为「方案 B：必须登录账号」并立即断开未登录的网关连接？'
-        : '确认切换为「方案 B：必须登录账号」？未登录账号的设备重连时将被拒绝。')) return;
+        ? '确认切换为「方案 B：必须登录账号」并立即断开所有未登录的活跃网关连接？'
+        : '确认切换为「方案 B：必须登录账号」？未登录账号的设备在下次重连时将被拒绝。')) return;
       try {
         const res = await api('/admin/signal-gateway', {
           method: 'PATCH',
           body: JSON.stringify({ auth_mode: mode, disconnect_anonymous: disconnectAnonymous })
         });
-        showMsg('策略已切换为 ' + (res.auth_mode === 'account_required' ? '方案 B（强制账号登录）' : '方案 A（客户端密钥）') +
-          (res.disconnected_anonymous ? `，已断开 ${res.disconnected_anonymous} 个未登录连接` : ''), true);
-        await refreshAll();
-      } catch (e) { showMsg(e.message, false); }
+        showToast(
+          '策略已切换为 ' + (res.auth_mode === 'account_required' ? '方案 B（强制账号登录）' : '方案 A（客户端密钥）') +
+          (res.disconnected_anonymous ? `，已断开 ${res.disconnected_anonymous} 个未登录连接` : ''),
+          true
+        );
+        await refreshAll(false);
+      } catch (e) {
+        showToast(e.message, false);
+      }
     }
 
-    async function resetRelayToken(id, username) {
-      if (!confirm('确认重置 ' + username + ' 的中继凭证并断开其当前中继连接？（该用户重新登录或刷新后将自动获得新凭证）')) return;
-      try {
-        const res = await api('/admin/users/' + id + '/reset-relay-token', { method: 'POST' });
-        showMsg(`已重置 ${username} 的中继凭证（断开 ${res.disconnected || 0} 个连接）`, true);
-        await refreshAll();
-      } catch (e) { showMsg(e.message, false); }
+    /* ========== Module 3: Users ========== */
+    function renderUsers() {
+      const users = state.users || [];
+      const admins = users.filter(u => u.role === 'admin').length;
+      const active = users.filter(u => !u.disabled).length;
+      const totalDevs = users.reduce((acc, u) => acc + (u.device_count || 0), 0);
+
+      document.getElementById('nav-badge-users').textContent = users.length;
+      document.getElementById('kpi-users-total').textContent = users.length;
+      document.getElementById('kpi-users-admins').textContent = `管理员 ${admins} 名 · 普通成员 ${users.length - admins} 名`;
+      document.getElementById('kpi-users-active').textContent = active;
+      document.getElementById('kpi-users-disabled').textContent = `已禁用 ${users.length - active} 名`;
+      document.getElementById('kpi-users-devices').textContent = totalDevs;
+
+      renderUsersTable();
+    }
+
+    function renderUsersTable() {
+      const q = (document.getElementById('user-search').value || '').trim().toLowerCase();
+      const roleFilter = document.getElementById('user-filter-role').value;
+      const statusFilter = document.getElementById('user-filter-status').value;
+
+      const users = (state.users || []).filter(u => {
+        if (roleFilter && u.role !== roleFilter) return false;
+        if (statusFilter === 'active' && u.disabled) return false;
+        if (statusFilter === 'disabled' && !u.disabled) return false;
+        if (!q) return true;
+        return `${u.username} ${u.display_name || ''} ${u.id}`.toLowerCase().includes(q);
+      });
+
+      const tbody = document.getElementById('users-tbody');
+      if (!users.length) {
+        tbody.innerHTML = '<tr class="empty-row"><td colspan="7">没有匹配的团队账号</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = users.map(u => `
+        <tr>
+          <td class="mono muted">#${u.id}</td>
+          <td class="mono"><strong>${esc(u.username)}</strong>${me && u.id === me.id ? ' <span class="badge info">我</span>' : ''}</td>
+          <td>${esc(u.display_name || '—')}</td>
+          <td><span class="badge ${u.role === 'admin' ? 'info' : 'neutral'}">${u.role === 'admin' ? '管理员' : '普通成员'}</span></td>
+          <td class="mono">${u.device_count || 0} 台</td>
+          <td><span class="badge ${u.disabled ? 'off' : 'ok'}"><span class="dot"></span>${u.disabled ? '已禁用' : '正常'}</span></td>
+          <td>
+            <div class="cell-actions">
+              <button class="btn btn-secondary btn-xs" onclick="openPwdModal(${u.id}, '${esc(u.username)}')">重置密码</button>
+              <button class="btn btn-secondary btn-xs" onclick="resetRelayToken(${u.id}, '${esc(u.username)}')">重置中继凭证</button>
+              ${me && u.id !== me.id ? `<button class="btn btn-secondary btn-xs" onclick="toggleDisable(${u.id}, ${!u.disabled})">${u.disabled ? '启用' : '禁用'}</button>` : ''}
+              ${me && u.id !== me.id ? `<button class="btn btn-danger-soft btn-xs" onclick="deleteUser(${u.id}, '${esc(u.username)}')">删除</button>` : ''}
+            </div>
+          </td>
+        </tr>
+      `).join('');
     }
 
     async function createUser() {
+      const username = document.getElementById('u-name').value.trim();
+      const display_name = document.getElementById('u-display').value.trim();
+      const password = document.getElementById('u-pass').value;
+      const role = document.getElementById('u-role').value;
+      if (!username) { showToast('请输入登录用户名', false); document.getElementById('u-name').focus(); return; }
+      if (!password || password.length < 6) { showToast('初始密码至少需要 6 位', false); document.getElementById('u-pass').focus(); return; }
+
       try {
         await api('/admin/users', {
           method: 'POST',
-          body: JSON.stringify({
-            username: document.getElementById('u-name').value.trim(),
-            display_name: document.getElementById('u-display').value.trim(),
-            password: document.getElementById('u-pass').value,
-            role: document.getElementById('u-role').value
-          })
+          body: JSON.stringify({ username, display_name, password, role })
         });
         document.getElementById('u-name').value = '';
         document.getElementById('u-display').value = '';
         document.getElementById('u-pass').value = '';
-        showMsg('账号已创建', true);
-        await refreshAll();
-      } catch (e) { showMsg(e.message, false); }
+        showToast('团队账号「' + username + '」已创建', true);
+        await refreshAll(false);
+      } catch (e) {
+        showToast(e.message, false);
+      }
     }
 
-    async function resetPassword(id, username) {
-      const pwd = prompt('为用户 ' + username + ' 设置新密码（至少6位）:');
-      if (!pwd) return;
+    function openPwdModal(id, username) {
+      pwdResetTarget = { id, username };
+      document.getElementById('pwd-modal-title').textContent = `重置密码 · @${username}`;
+      document.getElementById('pwd-new').value = '';
+      document.getElementById('pwd-confirm').value = '';
+      document.getElementById('pwd-modal-err').classList.add('hidden');
+      document.getElementById('pwd-modal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('pwd-new').focus(), 40);
+    }
+
+    function closePwdModal() {
+      pwdResetTarget = null;
+      document.getElementById('pwd-modal').classList.add('hidden');
+    }
+
+    async function submitResetPassword() {
+      if (!pwdResetTarget) return;
+      const errEl = document.getElementById('pwd-modal-err');
+      const pwd = document.getElementById('pwd-new').value;
+      const confirmPwd = document.getElementById('pwd-confirm').value;
+      errEl.classList.add('hidden');
+      if (!pwd || pwd.length < 6) {
+        errEl.textContent = '新密码长度不能少于 6 位';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      if (pwd !== confirmPwd) {
+        errEl.textContent = '两次输入的密码不一致';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      const btn = document.getElementById('btn-pwd-submit');
+      btn.disabled = true;
       try {
-        await api('/admin/users/' + id, { method: 'PATCH', body: JSON.stringify({ password: pwd }) });
-        showMsg('已重置 ' + username + ' 的密码', true);
-      } catch (e) { showMsg(e.message, false); }
+        await api('/admin/users/' + pwdResetTarget.id, {
+          method: 'PATCH',
+          body: JSON.stringify({ password: pwd })
+        });
+        showToast('已重置 @' + pwdResetTarget.username + ' 的登录密码', true);
+        closePwdModal();
+      } catch (e) {
+        errEl.textContent = e.message;
+        errEl.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function resetRelayToken(id, username) {
+      if (!confirm('确认重置 @' + username + ' 的中继凭证并断开其当前中继连接？（重新登录或刷新后将自动获得新凭证）')) return;
+      try {
+        const res = await api('/admin/users/' + id + '/reset-relay-token', { method: 'POST' });
+        showToast(`已重置 @${username} 的中继凭证（断开 ${res.disconnected || 0} 个连接）`, true);
+        await refreshAll(false);
+      } catch (e) {
+        showToast(e.message, false);
+      }
     }
 
     async function toggleDisable(id, disabled) {
       try {
         await api('/admin/users/' + id, { method: 'PATCH', body: JSON.stringify({ disabled }) });
-        showMsg(disabled ? '已禁用账号' : '已启用账号', true);
-        await refreshAll();
-      } catch (e) { showMsg(e.message, false); }
+        showToast(disabled ? '已禁用该账号' : '已重新启用该账号', true);
+        await refreshAll(false);
+      } catch (e) {
+        showToast(e.message, false);
+      }
     }
 
     async function deleteUser(id, username) {
-      if (!confirm('确认删除用户 ' + username + ' 及其所有设备记录？')) return;
+      if (!confirm('确认永久删除用户 @' + username + ' 及其所有设备记录？')) return;
       try {
         await api('/admin/users/' + id, { method: 'DELETE' });
-        showMsg('已删除用户 ' + username, true);
-        await refreshAll();
-      } catch (e) { showMsg(e.message, false); }
+        showToast('已删除用户 @' + username, true);
+        await refreshAll(false);
+      } catch (e) {
+        showToast(e.message, false);
+      }
+    }
+
+    /* ========== Module 4: Invites ========== */
+    function isInviteActive(inv, now) {
+      const expired = inv.expires_at > 0 && now > inv.expires_at;
+      const exhausted = inv.max_uses > 0 && inv.used_count >= inv.max_uses;
+      return { active: !inv.revoked && !expired && !exhausted, expired, exhausted };
+    }
+
+    function renderInvites() {
+      const now = Math.floor(Date.now() / 1000);
+      const invites = state.invites || [];
+      let activeCount = 0;
+      let totalUsed = 0;
+      invites.forEach(inv => {
+        if (isInviteActive(inv, now).active) activeCount++;
+        totalUsed += (inv.used_count || 0);
+      });
+
+      document.getElementById('nav-badge-invites').textContent = activeCount;
+      document.getElementById('kpi-inv-total').textContent = invites.length;
+      document.getElementById('kpi-inv-active').textContent = activeCount;
+      document.getElementById('kpi-inv-used').textContent = totalUsed;
+      document.getElementById('kpi-inv-inactive').textContent = invites.length - activeCount;
+
+      renderInvitesTable();
+    }
+
+    function renderInvitesTable() {
+      const now = Math.floor(Date.now() / 1000);
+      const q = (document.getElementById('inv-search').value || '').trim().toLowerCase();
+      const statusFilter = document.getElementById('inv-filter-status').value;
+
+      const invites = (state.invites || []).filter(inv => {
+        const st = isInviteActive(inv, now);
+        if (statusFilter === 'active' && !st.active) return false;
+        if (statusFilter === 'inactive' && st.active) return false;
+        if (!q) return true;
+        return `${inv.code} ${inv.note || ''}`.toLowerCase().includes(q);
+      });
+
+      const tbody = document.getElementById('invites-tbody');
+      if (!invites.length) {
+        tbody.innerHTML = `<tr class="empty-row"><td colspan="7">${(state.invites || []).length ? '没有匹配的邀请码' : '暂无邀请码记录'}</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = invites.map(inv => {
+        const st = isInviteActive(inv, now);
+        const label = inv.revoked ? '已作废' : (st.expired ? '已过期' : (st.exhausted ? '已用完' : '有效'));
+        return `
+          <tr>
+            <td class="mono"><strong>${esc(inv.code)}</strong></td>
+            <td>${esc(inv.note || '—')}</td>
+            <td><span class="badge ${inv.role === 'admin' ? 'info' : 'neutral'}">${inv.role === 'admin' ? '管理员' : '普通成员'}</span></td>
+            <td class="mono">${inv.used_count} / ${inv.max_uses}</td>
+            <td class="mono">${inv.expires_at ? fmtTime(inv.expires_at) : '永不过期'}</td>
+            <td><span class="badge ${st.active ? 'ok' : 'off'}">${label}</span></td>
+            <td>
+              <div class="cell-actions">
+                <button class="btn btn-secondary btn-xs" onclick="copyText('${esc(inv.code)}', '已复制邀请码 ${esc(inv.code)}')">复制</button>
+                ${st.active ? `<button class="btn btn-danger-soft btn-xs" onclick="revokeInvite('${esc(inv.code)}')">作废</button>` : ''}
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
     }
 
     async function createInvite() {
@@ -793,25 +2893,99 @@
           })
         });
         document.getElementById('i-note').value = '';
-        showMsg('已生成邀请码: ' + data.invite.code, true);
-        await refreshAll();
-      } catch (e) { showMsg(e.message, false); }
+        const code = data.invite && data.invite.code ? data.invite.code : '';
+        showToast('已生成邀请码：' + code, true);
+        if (code) copyText(code, '已生成并自动复制邀请码：' + code);
+        await refreshAll(false);
+      } catch (e) {
+        showToast(e.message, false);
+      }
     }
 
     async function revokeInvite(code) {
+      if (!confirm('确认作废邀请码 ' + code + '？')) return;
       try {
         await api('/admin/invites/' + encodeURIComponent(code), { method: 'DELETE' });
-        showMsg('已作废邀请码 ' + code, true);
-        await refreshAll();
-      } catch (e) { showMsg(e.message, false); }
+        showToast('已作废邀请码 ' + code, true);
+        await refreshAll(false);
+      } catch (e) {
+        showToast(e.message, false);
+      }
     }
 
-    function copyText(text) {
-      navigator.clipboard?.writeText(text).then(() => showMsg('已复制: ' + text, true));
+    /* ========== Module 5: Devices ========== */
+    function renderDevices() {
+      const devices = state.devices || [];
+      const online = devices.filter(d => d.online_recent).length;
+      const owned = devices.filter(d => d.relation === 'owned').length;
+      const withPwd = devices.filter(d => d.has_password).length;
+
+      document.getElementById('nav-badge-devices').textContent = `${online}/${devices.length}`;
+      document.getElementById('kpi-dev-total').textContent = devices.length;
+      document.getElementById('kpi-dev-online').textContent = online;
+      document.getElementById('kpi-dev-owned').textContent = owned;
+      document.getElementById('kpi-dev-manual').textContent = `手动添加 ${devices.length - owned} 台`;
+      document.getElementById('kpi-dev-pwd').textContent = withPwd;
+
+      renderDevicesTable();
     }
 
+    function renderDevicesTable() {
+      const q = (document.getElementById('dev-search').value || '').trim().toLowerCase();
+      const onlineFilter = document.getElementById('dev-filter-online').value;
+      const relationFilter = document.getElementById('dev-filter-relation').value;
+
+      const devices = (state.devices || []).filter(d => {
+        if (onlineFilter === 'online' && !d.online_recent) return false;
+        if (onlineFilter === 'offline' && d.online_recent) return false;
+        if (relationFilter === 'owned' && d.relation !== 'owned') return false;
+        if (relationFilter === 'manual' && d.relation === 'owned') return false;
+        if (!q) return true;
+        const hay = `${d.owner_username || d.owner_user_id} ${d.device_id} ${d.alias || ''} ${d.hostname || ''} ${d.os || ''} ${d.group_name || ''}`.toLowerCase();
+        return hay.includes(q);
+      });
+
+      const tbody = document.getElementById('devices-tbody');
+      if (!devices.length) {
+        tbody.innerHTML = `<tr class="empty-row"><td colspan="8">${(state.devices || []).length ? '没有匹配的设备记录' : '暂无设备记录'}</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = devices.map(d => `
+        <tr>
+          <td class="mono">${esc(d.owner_username || d.owner_user_id)}</td>
+          <td class="mono"><strong>${esc(d.device_id)}</strong></td>
+          <td>${esc(d.alias || '—')}</td>
+          <td>
+            <div>${esc(d.hostname || '—')}</div>
+            ${d.os ? `<div class="cell-sub">${esc(d.os)}</div>` : ''}
+          </td>
+          <td>${esc(d.group_name || '—')}</td>
+          <td><span class="badge ${d.relation === 'owned' ? 'info' : 'warn'}">${d.relation === 'owned' ? '本机绑定' : '手动添加'}</span></td>
+          <td><span class="badge ${d.has_password ? 'ok' : 'neutral'}">${d.has_password ? '已托管' : '未保存'}</span></td>
+          <td>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="badge ${d.online_recent ? 'ok' : 'neutral'}"><span class="dot"></span>${d.online_recent ? '在线' : '离线'}</span>
+              <span class="mono muted">${fmtTime(d.last_seen_at)}</span>
+            </div>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    /* ========== Init & Keyboard Shortcuts ========== */
     (async function init() {
+      document.getElementById('l-user').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('l-pass').focus(); });
       document.getElementById('l-pass').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
+      document.getElementById('pwd-confirm').addEventListener('keydown', e => { if (e.key === 'Enter') submitResetPassword(); });
+      document.getElementById('u-pass').addEventListener('keydown', e => { if (e.key === 'Enter') createUser(); });
+      document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+          closeNodeCmdModal();
+          closePwdModal();
+        }
+      });
+
       if (!token) return;
       try {
         const res = await api('/auth/me');
