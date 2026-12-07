@@ -148,6 +148,9 @@ func TestRelaySSHAutoDeployAndInstallScript(t *testing.T) {
 	if !strings.Contains(scriptRes.Body.String(), "#!/usr/bin/env bash") || !strings.Contains(scriptRes.Body.String(), "crossdesk-relay-coturn") {
 		t.Fatalf("unexpected install script content")
 	}
+	if strings.Contains(scriptRes.Body.String(), "--no-loopback-peers") {
+		t.Fatalf("install script must not pass invalid coturn flag --no-loopback-peers")
+	}
 
 	// 2. Login as admin and trigger SSH auto-deploy.
 	adminLogin := doJSON(t, srv.Handler(), http.MethodPost, "/api/v1/auth/login", "", map[string]any{

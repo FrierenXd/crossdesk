@@ -17,7 +17,8 @@ services:
       - --fingerprint
       - --no-multicast-peers
       - --no-cli
-      - --no-loopback-peers
+      - --no-tls
+      - --no-dtls
       - --stale-nonce=600
       - --total-quota=${COTURN_TOTAL_QUOTA:-0}
       - --user-quota=${COTURN_USER_QUOTA:-0}
