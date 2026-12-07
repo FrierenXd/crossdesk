@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
 APP_NAME="crossdesk"
-APP_NAME_UPPER="CrossDesk"
+APP_NAME_UPPER="ufreedesk"
 DISPLAY_NAME="ufreedesk"
 EXECUTABLE_PATH="${PROJECT_ROOT}/build/macosx/arm64/release/crossdesk"
 PLATFORM="macos"
@@ -71,7 +71,7 @@ DMG_NAME="${APP_NAME}-${PLATFORM}-${ARCH}-${APP_VERSION}.dmg"
 VOL_NAME="Install ${DISPLAY_NAME}"
 
 echo "delete old files"
-rm -rf "${APP_BUNDLE}" "${PKG_NAME}" "${DMG_NAME}" build_pkg_temp build_pkg_scripts CrossDesk_dmg_temp
+rm -rf "${APP_BUNDLE}" "${PKG_NAME}" "${DMG_NAME}" build_pkg_temp build_pkg_root build_pkg_scripts build_pkg_resources CrossDesk_dmg_temp
 
 mkdir -p build_pkg_temp
 mkdir -p "${MACOS_DIR}" "${RESOURCES_DIR}"
@@ -98,6 +98,8 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
     <string>${DISPLAY_NAME}</string>
     <key>CFBundleDisplayName</key>
     <string>${DISPLAY_NAME}</string>
+    <key>LSHasLocalizedDisplayName</key>
+    <true/>
     <key>CFBundleIdentifier</key>
     <string>${IDENTIFIER}</string>
     <key>CFBundleVersion</key>
@@ -122,6 +124,14 @@ cat > "${CONTENTS_DIR}/Info.plist" <<EOF
 EOF
 /usr/libexec/PlistBuddy -c "Merge '${PROJECT_ROOT}/apps/desktop/resources/macos/microphone_usage.plist'" "${CONTENTS_DIR}/Info.plist"
 
+for locale in Base en zh-Hans; do
+    mkdir -p "${RESOURCES_DIR}/${locale}.lproj"
+    cat > "${RESOURCES_DIR}/${locale}.lproj/InfoPlist.strings" <<LOCEOF
+"CFBundleDisplayName" = "${DISPLAY_NAME}";
+"CFBundleName" = "${DISPLAY_NAME}";
+LOCEOF
+done
+
 xattr -cr "${APP_BUNDLE}" 2>/dev/null || true
 find "${APP_BUNDLE}" -name '._*' -delete
 
@@ -132,9 +142,7 @@ echo ".app created successfully."
 
 mkdir -p build_pkg_scripts
 install -m 0755 "${SCRIPT_DIR}/autostart_postinstall.sh" build_pkg_scripts/postinstall
-if [[ "${CROSSDESK_MACOS_SIGN_IDENTITY:--}" != "-" ]]; then
-    install -m 0755 "${SCRIPT_DIR}/tcc_migration_preinstall.sh" build_pkg_scripts/preinstall
-fi
+install -m 0755 "${SCRIPT_DIR}/tcc_migration_preinstall.sh" build_pkg_scripts/preinstall
 
 mkdir -p build_pkg_resources
 cat > build_pkg_resources/welcome.html <<EOF
@@ -173,11 +181,16 @@ cat > build_pkg_resources/welcome.html <<EOF
 EOF
 
 echo "building pkg..."
+mkdir -p build_pkg_root
+ditto "${APP_BUNDLE}" "build_pkg_root/${APP_BUNDLE}"
+pkgbuild --analyze --root build_pkg_root build_pkg_temp/component.plist
+/usr/libexec/PlistBuddy -c "Set :0:BundleIsRelocatable false" build_pkg_temp/component.plist
 pkgbuild \
   --identifier "${IDENTIFIER}" \
   --version "${APP_VERSION}" \
   --install-location "/Applications" \
-  --component "${APP_BUNDLE}" \
+  --root build_pkg_root \
+  --component-plist build_pkg_temp/component.plist \
   --scripts build_pkg_scripts \
   build_pkg_temp/${APP_NAME}-component.pkg
 
@@ -262,7 +275,7 @@ APPLESCRIPT
 fi
 echo "Set icon finished"
 
-rm -rf build_pkg_temp build_pkg_scripts build_pkg_resources "${APP_BUNDLE}"
+rm -rf build_pkg_temp build_pkg_root build_pkg_scripts build_pkg_resources "${APP_BUNDLE}"
 
 echo "PKG package created successfully."
 echo "installer ${PKG_NAME}"

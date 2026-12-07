@@ -468,9 +468,9 @@ jobs:
           trap 'rm -rf "${VERIFY_DIR}"' EXIT
 
           pkgutil --expand-full "${PACKAGE_FILE}" "${VERIFY_DIR}/expanded"
-          APP_PATH="$(find "${VERIFY_DIR}/expanded" -type d -name 'CrossDesk.app' -print -quit)"
+          APP_PATH="$(find "${VERIFY_DIR}/expanded" -type d -name 'ufreedesk.app' -print -quit)"
           if [[ -z "${APP_PATH}" ]]; then
-            echo "CrossDesk.app is missing from ${PACKAGE_FILE}" >&2
+            echo "ufreedesk.app is missing from ${PACKAGE_FILE}" >&2
             exit 1
           fi
 

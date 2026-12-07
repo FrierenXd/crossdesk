@@ -36,9 +36,22 @@ bool ConfigureLaunchAgent(const std::string& app_name,
       if (!existing) return false;
       arguments = existing[@"ProgramArguments"];
       if (![existing[@"Label"] isEqual:label] || ![arguments isKindOfClass:NSArray.class] ||
-          ![arguments.firstObject isEqual:executable]) return !create;
-      if ([arguments containsObject:@"--autostart"] || (!create && arguments.count != 1)) return true;
+          arguments.count == 0) return !create;
+      NSString* first_arg = arguments.firstObject;
+      const bool matches_current = [first_arg isEqual:executable];
+      const bool matches_legacy =
+          [first_arg isEqual:@"/Applications/CrossDesk.app/Contents/MacOS/CrossDesk"];
+      if (!matches_current && !matches_legacy) return !create;
+      if (matches_current &&
+          ([arguments containsObject:@"--autostart"] || (!create && arguments.count != 1))) {
+        return true;
+      }
       [agent addEntriesFromDictionary:existing];
+      if (matches_legacy) {
+        NSMutableArray* updated = [arguments mutableCopy];
+        updated[0] = executable;
+        arguments = updated;
+      }
     } else {
       if (error) return false;
       if (!create) return true;
@@ -47,7 +60,9 @@ bool ConfigureLaunchAgent(const std::string& app_name,
       agent[@"Label"] = label;
       agent[@"RunAtLoad"] = @YES;
     }
-    agent[@"ProgramArguments"] = [arguments arrayByAddingObject:@"--autostart"];
+    agent[@"ProgramArguments"] = [arguments containsObject:@"--autostart"]
+                                     ? arguments
+                                     : [arguments arrayByAddingObject:@"--autostart"];
     NSData* plist = [NSPropertyListSerialization
         dataWithPropertyList:agent format:NSPropertyListXMLFormat_v1_0
                      options:0 error:nullptr];

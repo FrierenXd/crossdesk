@@ -31,7 +31,10 @@ fs::path ExecutablePath() {
   return fs::canonical(buffer.data());
 }
 bool SupportedInstallation(const fs::path& application) {
-  return application == fs::path("/Applications/CrossDesk.app/Contents/MacOS/CrossDesk") &&
+  const bool supported_path =
+      application == fs::path("/Applications/ufreedesk.app/Contents/MacOS/ufreedesk") ||
+      application == fs::path("/Applications/CrossDesk.app/Contents/MacOS/CrossDesk");
+  return supported_path &&
          fs::is_regular_file(HelperPath(application));
 }
 int RunElevated(const fs::path& executable, const fs::path& job) {
@@ -55,14 +58,15 @@ void WaitForApplicationExit(const fs::path& application) {
         if (fs::path(path) == application) running = true;
       } else {
         char name[1024]{};
-        if (proc_name(pids[i], name, sizeof(name)) > 0 && std::string(name) == "CrossDesk")
+        if (proc_name(pids[i], name, sizeof(name)) > 0 &&
+            (std::string(name) == "ufreedesk" || std::string(name) == "CrossDesk"))
           running = true;
       }
     }
     if (!running) return;
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
   } while (std::chrono::steady_clock::now() < deadline);
-  throw std::runtime_error("CrossDesk is still running in another session");
+  throw std::runtime_error("ufreedesk is still running in another session");
 }
 void InstallPackage(const fs::path& package, const fs::path&) {
   if (Run("/usr/sbin/installer", {"-pkg", package.string(), "-target", "/"}) != 0)
@@ -70,6 +74,6 @@ void InstallPackage(const fs::path& package, const fs::path&) {
 }
 std::vector<std::string> RestartArguments() { return {}; }
 void Restart(const fs::path&, const std::vector<std::string>&) {
-  Launch("/usr/bin/open", {"/Applications/CrossDesk.app"});
+  Launch("/usr/bin/open", {"/Applications/ufreedesk.app"});
 }
 }  // namespace crossdesk::updater
