@@ -247,6 +247,8 @@ int ConfigCenter::Load(LoadMode mode) {
   enable_autostart_ =
       ini_->GetBoolValue(section_, "enable_autostart", enable_autostart_);
   enable_daemon_ = ini_->GetBoolValue(section_, "enable_daemon", enable_daemon_);
+  prevent_system_sleep_.store(
+      ini_->GetBoolValue(section_, "prevent_system_sleep", true));
   enable_privacy_screen_.store(
       ini_->GetBoolValue(section_, "enable_privacy_screen", false));
   privacy_local_unlock_allowed_.store(
@@ -391,6 +393,8 @@ int ConfigCenter::Save() {
 
   ini_->SetBoolValue(section_, "enable_autostart", enable_autostart_);
   ini_->SetBoolValue(section_, "enable_daemon", enable_daemon_);
+  ini_->SetBoolValue(section_, "prevent_system_sleep",
+                    prevent_system_sleep_.load());
   ini_->SetBoolValue(section_, "enable_privacy_screen",
                     enable_privacy_screen_.load());
   ini_->SetBoolValue(section_, "privacy_local_unlock_allowed",
@@ -444,6 +448,7 @@ std::string ConfigCenter::ExportSharedHostConfig() const {
   host.SetLongValue(section_, "video_encode_format", static_cast<long>(video_encode_format_));
   host.SetBoolValue(section_, "trusted_devices_only", trusted_devices_only_.load());
   host.SetBoolValue(section_, "lock_on_disconnect", lock_on_disconnect_.load());
+  host.SetBoolValue(section_, "prevent_system_sleep", prevent_system_sleep_.load());
   host.SetBoolValue(section_, "enable_privacy_screen", false);
   host.SetBoolValue(section_, "save_remote_previews", false);
   host.SetBoolValue(section_, "enable_ip_direct", false);
@@ -476,6 +481,8 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
       kDefaultDisableReceiverPaddingProbing);
   const bool trusted = host.GetBoolValue(section_, "trusted_devices_only", false);
   const bool lock = host.GetBoolValue(section_, "lock_on_disconnect", lock_on_disconnect_.load());
+  const bool prevent_sleep =
+      host.GetBoolValue(section_, "prevent_system_sleep", prevent_system_sleep_.load());
   MiniRtcSignalServerAddress address{};
   if (!IsValidTurnModeValue(turn) || !format ||
       (self_hosted && (port < 1 || port > 65535 ||
@@ -490,7 +497,8 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
                    {"disable_receiver_padding_probing",
                     disable_receiver_padding_probing ? "true" : "false"},
                    {"trusted_devices_only", trusted ? "true" : "false"},
-                   {"lock_on_disconnect", lock ? "true" : "false"}}) != 0) {
+                   {"lock_on_disconnect", lock ? "true" : "false"},
+                   {"prevent_system_sleep", prevent_sleep ? "true" : "false"}}) != 0) {
     if (save_failed) *save_failed = true;
     return -1;
   }
@@ -506,6 +514,7 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
   video_encode_format_ = *format;
   trusted_devices_only_.store(trusted);
   lock_on_disconnect_.store(lock);
+  prevent_system_sleep_.store(prevent_sleep);
   return 0;
 }
 
@@ -788,6 +797,15 @@ int ConfigCenter::SetLockOnDisconnect(bool enabled) {
 
 bool ConfigCenter::IsLockOnDisconnect() const {
   return lock_on_disconnect_.load();
+}
+
+int ConfigCenter::SetPreventSystemSleep(bool enabled) {
+  if (prevent_system_sleep_.load() == enabled) return 0;
+  if (StoreValues({{"prevent_system_sleep", enabled ? "true" : "false"}}) != 0) {
+    return -1;
+  }
+  prevent_system_sleep_.store(enabled);
+  return 0;
 }
 
 int ConfigCenter::SetSaveRemotePreviews(bool enabled) {

@@ -1484,6 +1484,9 @@ bool GuiApplication::InitializeSettings() {
   localization_language_ =
       static_cast<ConfigCenter::LANGUAGE>(language_button_value_);
   SyncPrivacyScreenSettings();
+  if (config_center_) {
+    host_power_.SetPreventSystemSleep(config_center_->IsPreventSystemSleep());
+  }
   return true;
 }
 
@@ -1871,6 +1874,7 @@ void GuiApplication::ResetSettingsUi(bool gallery_window) {
   main->set_autostart_system_managed(true);
 #endif
   main->set_daemon_enabled(enable_daemon_);
+  main->set_prevent_system_sleep_enabled(config_center_->IsPreventSystemSleep());
   main->set_save_remote_previews(config_center_->IsSaveRemotePreviews());
   main->set_desktop_realtime_rate_control(config_center_->IsDesktopRealtimeRateControlEnabled());
   main->set_pause_video_when_minimized(config_center_->IsPauseVideoWhenMinimized());
@@ -3208,6 +3212,7 @@ void GuiApplication::Tick() {
                                : lan_error_;
   lan_dialog->set_lan_message(UiText(lan_message));
   PollUpdateCheck();
+  HandleSystemWake();
   HandleSessionCleanup();
   HandlePasswordChangeResult();
   HandleCredentialRecovery();
@@ -3394,6 +3399,46 @@ void GuiApplication::Tick() {
   if (ui_->tray) ui_->tray->SyncDockVisibility();
 #endif
   UpdateTickInterval();
+}
+
+void GuiApplication::HandleSystemWake() {
+  const auto now_wall = std::chrono::system_clock::now();
+  const auto now_steady = std::chrono::steady_clock::now();
+  bool woke = host_power_.TakeWakeEvent();
+  if (last_tick_wall_time_.time_since_epoch().count() != 0) {
+    const auto wall_delta = now_wall - last_tick_wall_time_;
+    if (wall_delta >= std::chrono::seconds(15)) {
+      woke = true;
+    }
+  }
+  last_tick_wall_time_ = now_wall;
+
+  if (woke) {
+    LOG_INFO("System wake detected; refreshing account heartbeat and signal connection");
+    if (config_center_) {
+      host_power_.SetPreventSystemSleep(config_center_->IsPreventSystemSleep());
+    }
+    if (account_manager_) {
+      account_manager_->NotifySystemWake();
+    }
+    if (!HasActiveSession() || !signal_connected_.load()) {
+      ForceSignalReconnect(false);
+    }
+    wake_followup_pending_ = true;
+    wake_followup_at_ = now_steady + std::chrono::milliseconds(2500);
+    return;
+  }
+
+  if (wake_followup_pending_ && now_steady >= wake_followup_at_) {
+    wake_followup_pending_ = false;
+    if (account_manager_) {
+      account_manager_->NotifySystemWake();
+    }
+    if (!signal_connected_.load()) {
+      LOG_INFO("Signal still offline after wake; retrying reconnect");
+      ForceSignalReconnect(false);
+    }
+  }
 }
 
 void GuiApplication::PollUpdateCheck() {
@@ -6214,6 +6259,13 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
         localization::Literal("保存失败，请重试", localization_language_index_)));
     return false;
   }
+  if (config_center_->SetPreventSystemSleep(main->get_prevent_system_sleep_enabled()) != 0) {
+    if (wall_changed && !previous_wall.Save(shared_wall_path))
+      LOG_ERROR("Failed to restore DeskHub settings after sleep preference save failure");
+    main->set_settings_save_error(UiText(
+        localization::Literal("保存失败，请重试", localization_language_index_)));
+    return false;
+  }
   try {
     const bool listen_all = main->get_lan_listen_all_draft();
     if (LanAvailable() && main->get_ip_direct_enabled_draft()) {
@@ -6391,6 +6443,7 @@ void GuiApplication::ApplySettingsFromConfig(bool reconnect) {
   enable_self_hosted_ = config_center_->IsSelfHosted();
   enable_autostart_ = config_center_->IsEnableAutostart();
   enable_daemon_ = config_center_->IsEnableDaemon();
+  host_power_.SetPreventSystemSleep(config_center_->IsPreventSystemSleep());
   SyncPrivacyScreenSettings();
   const auto path = config_center_->GetFileTransferSavePath();
   std::snprintf(file_transfer_save_path_buf_, sizeof(file_transfer_save_path_buf_), "%s", path.c_str());
@@ -8593,6 +8646,7 @@ void GuiApplication::Cleanup() {
   keyboard_.ReleaseAllRemotePressedKeys("application_exit");
   devices_.DestroyDevices();
   privacy_.Shutdown();
+  host_power_.Shutdown();
   HandleScreenLock();
   devices_.DestroyFactories();
   CloseAllRemoteSessions();

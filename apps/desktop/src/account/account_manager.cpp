@@ -592,6 +592,41 @@ void AccountManager::ClearMessages() {
   }
 }
 
+void AccountManager::NotifySystemWake() {
+  bool should_abort_sse = false;
+  {
+    std::lock_guard lock(mutex_);
+    if (!running_ || !session_.LoggedIn()) return;
+    local_sync_backoff_until_ = {};
+    last_heartbeat_at_ = {};
+    last_devices_refresh_at_ = {};
+    const auto now = std::chrono::steady_clock::now();
+    if (session_.auto_bind_local && local_device_id_.size() >= 6) {
+      if (local_sync_queued_) {
+        local_sync_dirty_ = true;
+      } else {
+        local_sync_queued_ = true;
+        local_sync_dirty_ = false;
+        last_heartbeat_at_ = now;
+        tasks_.push_back(
+            WorkerTask{[this] { SyncLocalBindOnWorker(false, true); }, false});
+        cv_.notify_one();
+      }
+    } else if (!devices_refresh_queued_) {
+      devices_refresh_queued_ = true;
+      last_devices_refresh_at_ = now;
+      tasks_.push_back(
+          WorkerTask{[this] { FetchDevicesOnWorker(true); }, false});
+      cv_.notify_one();
+    }
+    NotifySseSessionChangedLocked();
+    should_abort_sse = true;
+  }
+  if (should_abort_sse) {
+    AbortSseStream();
+  }
+}
+
 AccountSnapshot AccountManager::Snapshot() const {
   std::lock_guard lock(mutex_);
   AccountSnapshot snap;

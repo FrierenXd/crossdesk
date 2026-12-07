@@ -1,52 +1,50 @@
 {
   "zh-CN": [
-    "全新品牌升级为 ufreedesk，统一更换全平台应用图标、窗口与托盘标题、隐私屏与官网视觉标识。",
-    "优化 Windows Server TLS 证书链验证，解决部分 Windows Server 系统登录报 SSL 校验失败的问题。",
-    "应用内更新与安装包下载默认启用官网加速通道，自动回退保障更新稳定性。"
+    "新增跨平台待机防系统自动休眠功能（默认开启，支持在设置中关闭）：支持 macOS 防空闲休眠与 App Nap 抑制、Windows 传统/现代待机（S0ix）及无人值守服务防休眠、Linux GNOME 与 systemd-logind 双重防休眠，同时保留自动熄屏锁屏。",
+    "优化系统休眠唤醒后的网络恢复体验：唤醒时自动刷新账号心跳与实时状态流，并快速重连中继信令服务。"
   ],
   "en-US": [
-    "Rebranded to ufreedesk with unified app icons, window/tray titles, privacy curtain branding, and portal identity.",
-    "Improved Windows Server TLS certificate chain verification for reliable account login and updates.",
-    "Enabled accelerated portal download endpoints with automatic fallback for in-app updates."
+    "Added cross-platform standby sleep prevention (enabled by default, configurable in Settings): prevents idle system sleep while still allowing display sleep/lock on macOS (with App Nap suppression), Windows (including Modern Standby S0ix and unattended service), and Linux (GNOME + systemd-logind).",
+    "Improved post-wake recovery by immediately refreshing account heartbeat/SSE state and reconnecting relay signaling upon system wake."
   ],
   "zh-Hant": [
-    "macOS 安裝包升級為固定程式碼簽章憑證，跨版本更新後將穩定保留螢幕錄製與輔助使用權限。",
-    "最佳化 macOS 權限彈窗邏輯，不再因可選虛擬麥克風狀態自動彈出系統權限視窗。"
+    "新增跨平台待機防系統自動休眠功能（預設開啟，可在設定中切換），支援 macOS、Windows 與 Linux 防止閒置休眠並保留自動熄屏鎖屏。",
+    "最佳化系統休眠喚醒後的重連機制，喚醒時立即重新整理帳號心跳與即時狀態並重連信令服務。"
   ],
   "ru-RU": [
-    "Сборки macOS теперь подписываются постоянным сертификатом, чтобы разрешения экрана и универсального доступа сохранялись после обновлений.",
-    "Опциональный виртуальный микрофон больше не вызывает автоматическое открытие окна системных разрешений."
+    "Добавлена кроссплатформенная защита от автоматического перехода системы в спящий режим в режиме ожидания (включена по умолчанию, настраивается в параметрах) с сохранением выключения и блокировки экрана.",
+    "Ускорено восстановление соединения после пробуждения системы: немедленное обновление статуса аккаунта и переподключение сигналинга."
   ],
   "ja": [
-    "macOS パッケージに固定コード署名証明書を導入し、アップデート後も画面収録とアクセシビリティ権限が維持されるようにしました。",
-    "任意の仮想マイク状態によって起動・更新時に権限ダイアログが自動表示されないようにしました。"
+    "待機中のシステム自動スリープ防止機能を追加しました（デフォルト有効・設定で切替可能）。macOS・Windows・Linux で画面消灯/ロックを維持しつつスリープによるオフラインを防ぎます。",
+    "システム復帰時の再接続を改善し、アカウントのハートビート更新とシグナリング再接続を即座に行うようにしました。"
   ],
   "ko": [
-    "macOS 패키지에 고정 코드 서명 인증서를 적용해 업데이트 후에도 화면 기록 및 손쉬운 사용 권한이 유지되도록 개선했습니다.",
-    "선택 사항인 가상 마이크 상태로 인해 권한 창이 자동으로 뜨지 않도록 수정했습니다."
+    "대기 중 시스템 자동 절전 방지 기능을 추가했습니다(기본 활성화, 설정에서 변경 가능). macOS·Windows·Linux에서 화면 끄기/잠금은 유지하면서 절전으로 인한 오프라인을 방지합니다.",
+    "절전 해제 시 계정 상태 동기화와 시그널링 재연결이 즉시 수행되도록 개선했습니다."
   ],
   "de": [
-    "macOS-Pakete verwenden nun ein festes Signaturzertifikat, damit Bildschirmaufnahme- und Bedienungshilfen-Rechte nach Updates erhalten bleiben.",
-    "Der optionale virtuelle Mikrofontreiber öffnet den Berechtigungsdialog nicht mehr automatisch."
+    "Plattformübergreifender Schutz vor automatischem System-Ruhezustand im Standby hinzugefügt (standardmäßig aktiv, in den Einstellungen umschaltbar), während Bildschirmabschaltung und Sperre weiterhin funktionieren.",
+    "Schnellere Wiederverbindung nach dem Aufwachen mit sofortiger Konto-Synchronisierung und Signaling-Reconnect."
   ],
   "fr": [
-    "Les paquets macOS utilisent désormais un certificat de signature fixe afin de conserver les autorisations système après les mises à jour.",
-    "Le microphone virtuel optionnel ne déclenche plus l’ouverture automatique de la fenêtre d’autorisations."
+    "Ajout de la prévention multiplateforme de mise en veille système en attente (activée par défaut, configurable dans les paramètres) tout en conservant la veille et le verrouillage de l'écran.",
+    "Reconnexion accélérée après sortie de veille avec actualisation immédiate du compte et de la signalisation."
   ],
   "es": [
-    "Los paquetes de macOS ahora usan un certificado de firma fijo para conservar los permisos del sistema tras las actualizaciones.",
-    "El micrófono virtual opcional ya no abre automáticamente el diálogo de permisos."
+    "Se añadió prevención multiplataforma de suspensión automática del sistema en espera (activada por defecto, configurable en Ajustes), manteniendo el apagado y bloqueo de pantalla.",
+    "Se mejoró la reconexión tras despertar el sistema actualizando de inmediato el estado de la cuenta y la señalización."
   ],
   "pt-BR": [
-    "Os pacotes macOS agora usam um certificado de assinatura fixo para preservar as permissões do sistema entre atualizações.",
-    "O microfone virtual opcional não abre mais automaticamente a janela de permissões."
+    "Adicionada prevenção multiplataforma de suspensão automática do sistema em espera (ativa por padrão, configurável em Configurações), mantendo o desligamento e bloqueio de tela.",
+    "Reconexão mais rápida após despertar do sistema com atualização imediata da conta e da sinalização."
   ],
   "tr": [
-    "macOS paketleri artık güncellemeler arasında sistem izinlerini korumak için sabit bir kod imzalama sertifikası kullanıyor.",
-    "İsteğe bağlı sanal mikrofon durumu artık izin penceresini otomatik olarak açmıyor."
+    "Bekleme sırasında sistemin otomatik uykuya geçmesini önleyen çapraz platform özelliği eklendi (varsayılan olarak açık, Ayarlar'dan değiştirilebilir); ekran kapatma ve kilitleme korunur.",
+    "Sistem uyandıktan sonra hesap durumu yenileme ve sinyal yeniden bağlanma süreci hızlandırıldı."
   ],
   "he": [
-    "חבילות macOS חתומות כעת באישור קבוע כדי לשמור על הרשאות המערכת לאחר עדכונים.",
-    "סטטוס המיקרופון הווירטואלי האופציונלי כבר אינו פותח אוטומטית את חלון ההרשאות."
+    "נוספה מניעת שינה אוטומטית של המערכת במצב המתנה בכל הפלטפורמות (פעיל כברירת מחדל, ניתן לשינוי בהגדרות) תוך שמירה על כיבוי ונעילת המסך.",
+    "שופרה ההתחברות מחדש לאחר התעוררות המערכת עם רענון מיידי של מצב החשבון והאיתות."
   ]
 }

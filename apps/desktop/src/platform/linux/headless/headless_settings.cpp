@@ -46,6 +46,7 @@ std::vector<ConsoleSetting> GetConsoleSettings(const ConfigCenter& config) {
       {"file_path", "console_setting_files", config.GetFileTransferSavePath().empty() ? "default" : config.GetFileTransferSavePath(), "/path/to/directory / default"},
       {"autostart", "console_setting_autostart", OnOff(config.IsEnableAutostart()), "on / off"},
       {"daemon", "console_setting_daemon", OnOff(config.IsEnableDaemon()), "on / off"},
+      {"prevent_system_sleep", "prevent_system_sleep", OnOff(config.IsPreventSystemSleep()), "on / off"},
   };
 }
 
@@ -144,6 +145,8 @@ SettingResult ApplyConsoleSetting(ConfigCenter& config, const std::string& key,
       save = [&config, enabled] { return config.SetDaemon(enabled); };
       effect = SettingEffect::normal_restart;
       message = "console_settings_daemon";
+    } else if (key == "prevent_system_sleep") {
+      save = [&config, enabled] { return config.SetPreventSystemSleep(enabled); };
     } else return result;
   }
   for (const auto& setting : GetConsoleSettings(config)) {

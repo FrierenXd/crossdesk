@@ -647,6 +647,8 @@ inline constexpr TranslationRow kTranslationRows[] = {
   {"被控端访问密码已变更或需要重新验证，请关闭窗口后重新连接。", {"被控端访问密码已变更或需要重新验证，请关闭窗口后重新连接。", "The remote access password changed or requires re-authentication. Close this window and reconnect.", "Пароль доступа изменился или требуется повторная проверка. Закройте окно и подключитесь снова.", "被控端存取密碼已變更或需要重新驗證，請關閉視窗後重新連線。", "リモートアクセスパスワードが変更されたか再認証が必要です。ウィンドウを閉じて再接続してください。", "원격 접속 비밀번호가 변경되었거나 재인증이 필요합니다. 창을 닫고 다시 연결하세요.", "Das Zugriffspasswort wurde geändert oder erfordert eine erneute Authentifizierung. Schließen Sie das Fenster und verbinden Sie sich neu.", "Le mot de passe d’accès a changé ou nécessite une réauthentification. Fermez cette fenêtre et reconnectez-vous.", "La contraseña de acceso cambió o requiere volver a autenticar. Cierra esta ventana y vuelve a conectar.", "A senha de acesso mudou ou exige reautenticação. Feche esta janela e reconecte.", "Uzak erişim parolası değişti veya yeniden kimlik doğrulama gerekiyor. Bu pencereyi kapatıp yeniden bağlanın.", "סיסמת הגישה השתנתה או שנדרש אימות מחדש. סגור את החלון והתחבר מחדש."}},
   {"立即重连", {"立即重连", "Reconnect now", "Переподключить", "立即重連", "今すぐ再接続", "지금 다시 연결", "Jetzt neu verbinden", "Reconnecter", "Reconectar ahora", "Reconectar agora", "Şimdi yeniden bağlan", "התחבר מחדש כעת"}},
   {"被控端更新中，正在自动重连…", {"被控端更新中，正在自动重连…", "Remote updating, auto-reconnecting…", "Обновление, переподключение…", "被控端更新中，正在自動重連…", "更新中・自動再接続中…", "업데이트 중, 자동 재연결 중…", "Update läuft, verbinde neu…", "Mise à jour, reconnexion…", "Actualizando, reconectando…", "Atualizando, reconectando…", "Güncelleniyor, bağlanılıyor…", "מתעדכן, מתחבר מחדש…"}},
+  {"防止系统自动休眠", {"防止系统自动休眠", "Prevent system sleep", "Предотвращать сон системы", "防止系統自動休眠", "システムの自動スリープを防止", "시스템 자동 절전 방지", "Automatischen Ruhezustand verhindern", "Empêcher la mise en veille du système", "Evitar suspensión automática del sistema", "Impedir suspensão automática do sistema", "Sistemin otomatik uyku modunu engelle", "מניעת שינה אוטומטית של המערכת"}},
+  {"允许熄屏与锁屏，但阻止系统自动休眠，以保持设备在线随时可远程控制。", {"允许熄屏与锁屏，但阻止系统自动休眠，以保持设备在线随时可远程控制。", "Allows display sleep and screen lock while preventing system idle sleep so this device stays reachable for remote control.", "Разрешает отключение и блокировку экрана, но предотвращает сон системы для постоянной доступности удалённого управления.", "允許熄屏與鎖屏，但阻止系統自動休眠，以保持裝置在線隨時可遠端控制。", "画面消灯やロックは許可しつつシステムの自動スリープを防止し、いつでもリモート接続できる状態を維持します。", "화면 꺼짐과 잠금은 허용하면서 시스템 자동 절전을 방지하여 언제든 원격 제어할 수 있도록 유지합니다.", "Erlaubt Bildschirmabschaltung und Sperrbildschirm, verhindert aber den automatischen Ruhezustand für jederzeitigen Fernzugriff.", "Autorise l’extinction et le verrouillage de l’écran tout en empêchant la veille du système pour rester joignable à distance.", "Permite apagar y bloquear la pantalla mientras evita la suspensión del sistema para mantener el acceso remoto siempre disponible.", "Permite desligar e bloquear a tela, mas impede a suspensão do sistema para manter o acesso remoto sempre disponível.", "Ekranın kapanmasına ve kilitlenmesine izin verirken uzaktan erişim için sistemin uyku moduna geçmesini engeller.", "מאפשר כיבוי ונעילת מסך תוך מניעת שינה של המערכת כדי להישאר זמין לשליטה מרחוק."}},
 };
 
 struct NamedTranslation { const char* name; const char* literal; };
@@ -991,6 +993,8 @@ inline constexpr NamedTranslation kNamedTranslations[] = {
   {"remote_updating_retry", "立即重连"},
   {"remote_updating_short", "被控端更新中，正在自动重连…"},
   {"remote_updating_disconnect", "断开连接"},
+  {"prevent_system_sleep", "防止系统自动休眠"},
+  {"prevent_system_sleep_hint", "允许熄屏与锁屏，但阻止系统自动休眠，以保持设备在线随时可远程控制。"},
 };
 inline constexpr const char* kSlintLiterals[] = {
   "此端口已被占用，",
@@ -1583,7 +1587,9 @@ inline constexpr const char* kSlintLiterals[] = {
   X(remote_updating_auth_message) \
   X(remote_updating_retry) \
   X(remote_updating_short) \
-  X(remote_updating_disconnect)
+  X(remote_updating_disconnect) \
+  X(prevent_system_sleep) \
+  X(prevent_system_sleep_hint)
 
 }  // namespace localization
 }  // namespace crossdesk

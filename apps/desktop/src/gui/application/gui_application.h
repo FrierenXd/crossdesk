@@ -19,6 +19,7 @@
 #include <remote_action.h>
 
 #include "application/signal_connection_indicator.h"
+#include "features/devices/host_power_manager.h"
 #include "rendering/video_geometry.h"
 #include "runtime/cursor_state_provider.h"
 #include "runtime/gui_runtime.h"
@@ -67,6 +68,7 @@ private:
   void BindStreamCallbacks(StreamView& view);
   void Tick();
   void UpdateTickInterval();
+  void HandleSystemWake();
 #ifdef _WIN32
   void TickLocalHost();
   void PollHostPresence(uint64_t now);
@@ -190,6 +192,10 @@ private:
   std::atomic<bool> video_present_queued_{false};
   std::atomic<bool> video_present_enabled_{false};
   SignalConnectionIndicator signal_connection_indicator_;
+  HostPowerManager host_power_;
+  std::chrono::system_clock::time_point last_tick_wall_time_{};
+  std::chrono::steady_clock::time_point wake_followup_at_{};
+  bool wake_followup_pending_ = false;
 #if (defined(__linux__) && !defined(__OHOS__)) && !defined(__APPLE__)
   bool use_xwayland_gui_ = false;
   bool use_x11_custom_titlebar_ = false;

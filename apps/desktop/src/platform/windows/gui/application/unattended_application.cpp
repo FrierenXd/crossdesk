@@ -64,6 +64,10 @@ int GuiApplication::RunUnattended(void* stop_event, void* heartbeat) {
     HandlePasswordChangeResult();
     HandleCredentialRecovery();
     TickLocalHost();
+    if (config_center_) {
+      host_power_.SetPreventSystemSleep(config_center_->IsPreventSystemSleep());
+    }
+    HandleSystemWake();
     const auto now = GetTickCount64();
     if (!peer_ && now >= next_peer_attempt) {
       next_peer_attempt = now + 3000;
@@ -125,6 +129,7 @@ int GuiApplication::RunUnattended(void* stop_event, void* heartbeat) {
   devices_.DestroyDevices();
   devices_.DestroyFactories();
   privacy_.Shutdown();
+  host_power_.Shutdown();
   HandleScreenLock();
   WriteUnattendedStatus(settings_.ActiveIdentity(), false, session);
   SDL_Quit();

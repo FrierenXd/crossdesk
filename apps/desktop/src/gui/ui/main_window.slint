@@ -156,6 +156,8 @@ export global UiStrings {
     in-out property <string> self-hosted: "Self-hosted server";
     in-out property <string> autostart: "Start with system";
     in-out property <string> daemon: "Run in background";
+    in-out property <string> prevent-system-sleep: "Prevent system sleep";
+    in-out property <string> prevent-system-sleep-hint: "Allows display sleep and screen lock while preventing system idle sleep so this device stays reachable for remote control.";
     in-out property <string> save-remote-previews: "Save remote screen previews";
     in-out property <string> unknown-platform: "Unknown platform";
     in-out property <string> privacy-local-unlock: "Allow privacy screen unlock while controlled";
@@ -873,6 +875,7 @@ export component MainWindow inherits Window {
     in-out property <bool> autostart-guide-open: false;
     changed autostart-guide-open => { if root.autostart-guide-open { root.dialog-focus-pending = true; } }
     in-out property <bool> daemon-enabled: false;
+    in-out property <bool> prevent-system-sleep-enabled: true;
     in-out property <bool> save-remote-previews: true;
     in-out property <bool> desktop-realtime-rate-control: true;
     in-out property <bool> pause-video-when-minimized: true;
@@ -4417,7 +4420,7 @@ export component MainWindow inherits Window {
                             }
                         }
                         SettingsGroup {
-                            title: GalleryStrings.texts[123]; rows: 2;
+                            title: GalleryStrings.texts[123]; rows: 3;
                             if !root.autostart-system-managed: SettingsToggleRow { label: UiStrings.autostart; checked <=> root.autostart-enabled; enabled: root.autostart-available && !root.settings-session-active; }
                             if root.autostart-system-managed: SettingsToggleRow {
                                 label: UiStrings.autostart;
@@ -4425,7 +4428,15 @@ export component MainWindow inherits Window {
                                 toggle-on-click: false;
                                 clicked => { root.autostart-guide-open = true; }
                             }
-                            SettingsToggleRow { label: UiStrings.daemon; checked <=> root.daemon-enabled; enabled: !root.settings-session-active; divider: false; }
+                            SettingsToggleRow { label: UiStrings.daemon; checked <=> root.daemon-enabled; enabled: !root.settings-session-active; }
+                            SettingsHintToggleRow {
+                                label: UiStrings.prevent-system-sleep;
+                                checked <=> root.prevent-system-sleep-enabled;
+                                divider: false;
+                                hover-changed(show, px, py) => {
+                                    root.update-toggle-hint(UiStrings.prevent-system-sleep-hint, show, px, py);
+                                }
+                            }
                         }
                         if root.service-autostart-platform: Text {
                             text: root.service-autostart-hint; wrap: word-wrap;

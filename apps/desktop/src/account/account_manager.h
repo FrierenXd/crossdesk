@@ -71,6 +71,7 @@ class AccountManager {
   void RequestDeleteDevice(const std::string& device_id);
   void RequestConnectDevice(const std::string& device_id);
   void ClearMessages();
+  void NotifySystemWake();
 
   AccountSnapshot Snapshot() const;
   std::optional<ConnectCredential> TakePendingConnect();

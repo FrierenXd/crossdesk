@@ -76,6 +76,7 @@ class ConfigCenter {
 #endif
   int SetAutostart(bool enabled);
   int SetDaemon(bool enable_daemon);
+  int SetPreventSystemSleep(bool enabled);
   int SetPrivacyScreen(bool enable_privacy_screen);
   int SetPrivacyLocalUnlock(bool allowed);
   int SetPrivacyBlackScreen(bool enabled);
@@ -127,6 +128,7 @@ class ConfigCenter {
   bool IsSelfHosted() const;
   bool IsEnableAutostart() const;
   bool IsEnableDaemon() const;
+  bool IsPreventSystemSleep() const { return prevent_system_sleep_.load(); }
   bool IsEnablePrivacyScreen() const;
   bool IsPrivacyLocalUnlockAllowed() const;
   bool IsPrivacyBlackScreen() const { return privacy_black_screen_.load(); }
@@ -187,6 +189,7 @@ class ConfigCenter {
   bool enable_self_hosted_ = true;
   bool enable_autostart_ = false;
   bool enable_daemon_ = false;
+  std::atomic<bool> prevent_system_sleep_{true};
   std::atomic<bool> enable_privacy_screen_{false};
   std::atomic<bool> privacy_local_unlock_allowed_{true};
   std::atomic<bool> privacy_black_screen_{false};
