@@ -31,10 +31,7 @@ SessionData AccountStore::Load() const {
     if (!j.is_object()) {
       return data;
     }
-    data.api_base_url = j.value("api_base_url", std::string(kDefaultAccountApiBase));
-    if (data.api_base_url.empty()) {
-      data.api_base_url = kDefaultAccountApiBase;
-    }
+    data.api_base_url = kDefaultAccountApiBase;
     data.access_token = j.value("access_token", "");
     data.refresh_token = j.value("refresh_token", "");
     data.relay_token = j.value("relay_token", "");
@@ -67,8 +64,7 @@ bool AccountStore::Save(const SessionData& session) const {
   std::filesystem::create_directories(file_path_.parent_path(), ec);
 
   nlohmann::json j = {
-      {"api_base_url", session.api_base_url.empty() ? std::string(kDefaultAccountApiBase)
-                                                    : session.api_base_url},
+      {"api_base_url", std::string(kDefaultAccountApiBase)},
       {"access_token", session.access_token},
       {"refresh_token", session.refresh_token},
       {"relay_token", session.relay_token},

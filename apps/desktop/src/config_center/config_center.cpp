@@ -220,26 +220,18 @@ int ConfigCenter::Load(LoadMode mode) {
       persist_config_migration = true;
     }
   }
-  enable_self_hosted_ =
-      ini_->GetBoolValue(section_, "enable_self_hosted", enable_self_hosted_);
-
-  const char* signal_server_host_value =
-      ini_->GetValue(section_, "signal_server_host", nullptr);
-  if (signal_server_host_value != nullptr &&
-      strlen(signal_server_host_value) > 0) {
-    signal_server_host_ = signal_server_host_value;
-  } else {
-    signal_server_host_ = kBuiltinSelfHostedHost;
+  // Commercial single-master mode: always lock signaling endpoint to built-in master server.
+  if (!ini_->GetBoolValue(section_, "enable_self_hosted", false) ||
+      std::string(ini_->GetValue(section_, "signal_server_host", "")) != kBuiltinSelfHostedHost ||
+      static_cast<int>(ini_->GetLongValue(section_, "signal_server_port", 0)) != kBuiltinSelfHostedPort) {
+    ini_->SetBoolValue(section_, "enable_self_hosted", true);
+    ini_->SetValue(section_, "signal_server_host", kBuiltinSelfHostedHost);
+    ini_->SetLongValue(section_, "signal_server_port", kBuiltinSelfHostedPort);
+    persist_config_migration = true;
   }
-  const char* signal_server_port_value =
-      ini_->GetValue(section_, "signal_server_port", nullptr);
-  if (signal_server_port_value != nullptr &&
-      strlen(signal_server_port_value) > 0) {
-    signal_server_port_ =
-        static_cast<int>(ini_->GetLongValue(section_, "signal_server_port", 0));
-  } else {
-    signal_server_port_ = kBuiltinSelfHostedPort;
-  }
+  enable_self_hosted_ = true;
+  signal_server_host_ = kBuiltinSelfHostedHost;
+  signal_server_port_ = kBuiltinSelfHostedPort;
   const char* signal_relay_token_value =
       ini_->GetValue(section_, "signal_relay_token", nullptr);
   signal_relay_token_ =
@@ -463,9 +455,9 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
   host.SetUnicode(true);
   if (host.LoadData(contents.c_str(), contents.size()) < 0 ||
       host.GetLongValue(section_, "shared_identity_config_version", 0) != 1) return -1;
-  const bool self_hosted = host.GetBoolValue(section_, "enable_self_hosted", false);
-  const std::string server = host.GetValue(section_, "signal_server_host", "");
-  const long port = host.GetLongValue(section_, "signal_server_port", 0);
+  const bool self_hosted = true;
+  const std::string server = kBuiltinSelfHostedHost;
+  const long port = kBuiltinSelfHostedPort;
   const std::string relay_token = host.GetValue(section_, "signal_relay_token", "");
   const long turn = host.GetLongValue(section_, "turn_mode", static_cast<long>(turn_mode_));
   const bool realtime_rc = host.GetBoolValue(section_, "desktop_realtime_rate_control",
@@ -587,26 +579,17 @@ int ConfigCenter::SetForceRelay(bool force_relay) {
                                                      : TURN_MODE::FORCE_UDP);
 }
 
-int ConfigCenter::SetServerHost(const std::string& host) {
-  MiniRtcSignalServerAddress address{};
-  if (MiniRtcParseSignalServerAddress(host.data(), host.size(), &address) != 0) return -1;
-  if (address.port) return SetServerEndpoint(host, address.port);
-  const auto normalized = std::string(address.host) + address.target;
-  if (StoreValues({{"signal_server_host", normalized}}) != 0) return -1;
-  signal_server_host_ = normalized;
-  return 0;
+int ConfigCenter::SetServerHost(const std::string&) {
+  return SetServerEndpoint(kBuiltinSelfHostedHost, kBuiltinSelfHostedPort);
 }
 
-int ConfigCenter::SetServerEndpoint(const std::string& host, int port) {
-  MiniRtcSignalServerAddress address{};
-  if (MiniRtcParseSignalServerAddress(host.data(), host.size(), &address) != 0) return -1;
-  if (address.port) port = address.port;
-  if (port < 1 || port > 65535) return -1;
-  const auto normalized = std::string(address.host) + address.target;
-  if (StoreValues({{"signal_server_host", normalized},
-                   {"signal_server_port", std::to_string(port)}}) != 0) return -1;
-  signal_server_host_ = normalized;
-  signal_server_port_ = port;
+int ConfigCenter::SetServerEndpoint(const std::string&, int) {
+  if (StoreValues({{"signal_server_host", kBuiltinSelfHostedHost},
+                   {"signal_server_port", std::to_string(kBuiltinSelfHostedPort)}}) != 0) {
+    return -1;
+  }
+  signal_server_host_ = kBuiltinSelfHostedHost;
+  signal_server_port_ = kBuiltinSelfHostedPort;
   return 0;
 }
 
@@ -623,10 +606,9 @@ int ConfigCenter::SetSignalRelayToken(const std::string& token) {
   return 0;
 }
 
-int ConfigCenter::SetSelfHosted(bool enabled) {
-  if (enabled && (signal_server_host_.empty() || signal_server_port_ < 1 || signal_server_port_ > 65535)) return -1;
-  if (StoreValues({{"enable_self_hosted", enabled ? "true" : "false"}}) != 0) return -1;
-  enable_self_hosted_ = enabled;
+int ConfigCenter::SetSelfHosted(bool) {
+  if (StoreValues({{"enable_self_hosted", "true"}}) != 0) return -1;
+  enable_self_hosted_ = true;
   return 0;
 }
 

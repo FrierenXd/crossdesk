@@ -42,15 +42,8 @@ std::string Trim(std::string s) {
   return s.substr(first, last - first + 1);
 }
 
-std::string NormalizeApiBase(std::string url) {
-  url = Trim(std::move(url));
-  while (!url.empty() && url.back() == '/') {
-    url.pop_back();
-  }
-  if (url.empty()) {
-    return kDefaultAccountApiBase;
-  }
-  return url;
+std::string NormalizeApiBase(std::string) {
+  return kDefaultAccountApiBase;
 }
 
 std::string NormalizeDeviceId(const std::string& raw) {

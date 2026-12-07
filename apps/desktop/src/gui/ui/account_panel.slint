@@ -1005,7 +1005,6 @@ export component UuAccountCenterView inherits Rectangle {
     private property <string> input-password: "";
     private property <string> input-display-name: "";
     private property <string> input-invite-code: "";
-    private property <bool> show-server-url: false;
 
     background: white;
 
@@ -1175,18 +1174,6 @@ export component UuAccountCenterView inherits Rectangle {
                             }
                         }
 
-                        if root.show-server-url: VerticalLayout {
-                            spacing: 6px;
-                            Text { text: "账号服务地址"; font-size: 12px; color: #374151; }
-                            RoundedLineEdit {
-                                height: 34px;
-                                text <=> root.api-base-url;
-                                placeholder-text: "https://uu.chengyifei.top:8443/account/api/v1";
-                                font-size: 12px;
-                                enabled: !root.busy;
-                            }
-                        }
-
                         Rectangle {
                             height: 40px;
                             border-radius: 8px;
@@ -1217,20 +1204,6 @@ export component UuAccountCenterView inherits Rectangle {
 
                         HorizontalLayout {
                             spacing: 8px;
-                            Rectangle {
-                                width: srv-lbl.preferred-width;
-                                height: 20px;
-                                srv-lbl := Text {
-                                    text: root.show-server-url ? "收起服务器地址" : "修改服务器地址";
-                                    font-size: 12px;
-                                    color: #6b7280;
-                                    vertical-alignment: center;
-                                }
-                                TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { root.show-server-url = !root.show-server-url; }
-                                }
-                            }
                             Rectangle { horizontal-stretch: 1; }
                             Rectangle {
                                 width: assist-lbl.preferred-width;
@@ -1363,13 +1336,6 @@ export component UuAccountCenterView inherits Rectangle {
                             }
                         }
 
-                        Rectangle { height: 1px; background: #f0f1f4; }
-
-                        VerticalLayout {
-                            spacing: 6px;
-                            Text { text: "当前账号服务地址"; font-size: 12px; color: #6b7280; }
-                            Text { text: root.api-base-url; font-size: 13px; color: #1d2129; overflow: elide; }
-                        }
                     }
                 }
             }
