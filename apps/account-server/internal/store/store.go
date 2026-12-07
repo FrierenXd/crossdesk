@@ -182,6 +182,24 @@ CREATE TABLE IF NOT EXISTS app_settings (
 	value TEXT NOT NULL,
 	updated_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS relay_nodes (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	name TEXT NOT NULL,
+	region TEXT NOT NULL DEFAULT 'global',
+	host TEXT NOT NULL,
+	port INTEGER NOT NULL DEFAULT 3478,
+	encrypted_auth_secret TEXT NOT NULL,
+	supports_udp INTEGER NOT NULL DEFAULT 1,
+	supports_tcp INTEGER NOT NULL DEFAULT 1,
+	enabled INTEGER NOT NULL DEFAULT 1,
+	priority INTEGER NOT NULL DEFAULT 100,
+	max_sessions INTEGER NOT NULL DEFAULT 0,
+	note TEXT NOT NULL DEFAULT '',
+	created_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL,
+	UNIQUE(host, port)
+);
 `
 	if _, err := s.db.Exec(schema); err != nil {
 		return err

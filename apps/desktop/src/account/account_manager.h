@@ -44,6 +44,7 @@ class AccountManager {
 
   void Start(const std::filesystem::path& config_dir);
   void Stop();
+  void SetRelayClientKey(const std::string& client_key);
 
   void UpdateLocalHostInfo(const std::string& device_id,
                            const std::string& hostname,
@@ -94,6 +95,8 @@ class AccountManager {
   void SyncProfileOnWorker();
   void FetchDevicesOnWorker(bool silent = false);
   bool SyncLocalBindOnWorker(bool force_bind, bool refresh_devices = true);
+  void MaybeScheduleRelayProbeLocked(std::chrono::steady_clock::time_point now);
+  void ProbeRelaysOnWorker();
   void SetMessages(const std::string& status, const std::string& error);
   void BumpRevisionLocked();
 
@@ -131,9 +134,13 @@ class AccountManager {
   bool local_sync_queued_ = false;
   bool local_sync_dirty_ = false;
   bool devices_refresh_queued_ = false;
+  bool relay_probe_queued_ = false;
+  std::string relay_client_key_;
+  std::chrono::seconds relay_probe_interval_{180};
   std::chrono::steady_clock::time_point last_heartbeat_at_{};
   std::chrono::steady_clock::time_point last_devices_refresh_at_{};
   std::chrono::steady_clock::time_point local_sync_backoff_until_{};
+  std::chrono::steady_clock::time_point last_relay_probe_at_{};
 };
 
 }  // namespace crossdesk::account

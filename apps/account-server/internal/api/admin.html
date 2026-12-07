@@ -18,6 +18,7 @@
     .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; flex: 1; min-width: 150px; }
     label { font-size: 12px; color: var(--muted); }
     input, select { padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 14px; background: #fff; }
+    textarea { padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; background: #fff; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; width: 100%; resize: vertical; }
     button { padding: 8px 14px; border: none; border-radius: 6px; background: var(--accent); color: #fff; font-size: 13px; cursor: pointer; font-weight: 500; }
     button.secondary { background: #e2e8f0; color: var(--text); }
     button.danger { background: var(--danger); color: #fff; }
@@ -67,6 +68,7 @@
         <button class="tab" id="tab-btn-invites" onclick="switchTab('invites')">邀请码</button>
         <button class="tab" id="tab-btn-devices" onclick="switchTab('devices')">全部设备</button>
         <button class="tab" id="tab-btn-gateway" onclick="switchTab('gateway')">中继鉴权</button>
+        <button class="tab" id="tab-btn-relays" onclick="switchTab('relays')">分布式中继节点</button>
       </div>
 
       <div id="panel-users">
@@ -142,8 +144,144 @@
         <div class="card">
           <h3 style="margin-top:0;font-size:15px">当前通过鉴权网关在线的连接</h3>
           <table>
-            <thead><tr><th>连接 ID</th><th>认证方式</th><th>归属账号</th><th>来源 IP</th><th>连接时间</th></tr></thead>
+            <thead><tr><th>连接 ID</th><th>信令设备 ID</th><th>认证方式</th><th>归属账号</th><th>来源 IP</th><th>连接时间</th></tr></thead>
             <tbody id="gw-conns-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="panel-relays" class="hidden">
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px">
+            <h3 style="margin:0;font-size:15px">部署 / 添加分布式 Coturn 中继节点</h3>
+            <div class="row">
+              <button type="button" class="sm" id="relay-mode-btn-ssh" onclick="switchRelayAddMode('ssh')">SSH 自动部署</button>
+              <button type="button" class="secondary sm" id="relay-mode-btn-manual" onclick="switchRelayAddMode('manual')">手动添加 / 一键命令</button>
+            </div>
+          </div>
+          <p style="font-size:12px;color:var(--muted);margin-top:0">
+            主控根据控制端与被控端上报的实时 RTT/丢包率，每次连接自动计算 <span class="mono">RTT(控制端↔节点) + RTT(被控端↔节点)</span> 最优链路并动态签发临时 TURN 凭据。主控本机内置 Coturn 会自动纳管参与调度，无需对主控 IP 的 3478 端口重复执行 SSH 部署。
+          </p>
+
+          <div id="relay-add-ssh">
+            <div class="row">
+              <div class="field"><label>节点名称</label><input id="sd-name" placeholder="例如：香港 CN2 / 广州电信 / 东京" /></div>
+              <div class="field" style="max-width:130px"><label>地区标签</label>
+                <select id="sd-region">
+                  <option value="cn">CN (中国大陆)</option>
+                  <option value="hk">HK (中国香港)</option>
+                  <option value="tw">TW (中国台湾)</option>
+                  <option value="sg">SG (新加坡)</option>
+                  <option value="jp">JP (日本)</option>
+                  <option value="kr">KR (韩国)</option>
+                  <option value="us">US (美国)</option>
+                  <option value="eu">EU (欧洲)</option>
+                  <option value="global">Global (全球)</option>
+                </select>
+              </div>
+              <div class="field"><label>SSH 主机 (公网 IP / 域名)</label><input id="sd-ssh-host" placeholder="1.2.3.4" /></div>
+              <div class="field" style="max-width:90px"><label>SSH 端口</label><input id="sd-ssh-port" type="number" min="1" max="65535" value="22" /></div>
+              <div class="field" style="max-width:110px"><label>SSH 用户名</label><input id="sd-ssh-user" value="root" /></div>
+            </div>
+            <div class="row">
+              <div class="field"><label>SSH 密码（仅本次内存使用，绝不存库）</label><input id="sd-ssh-pass" type="password" autocomplete="off" placeholder="使用密码登录时填写" /></div>
+              <div class="field"><label>节点对外地址（留空则同 SSH 主机）</label><input id="sd-host" placeholder="留空自动使用 SSH 主机" /></div>
+              <div class="field"><label>Coturn EXTERNAL_IP（NAT机可填 公网/内网）</label><input id="sd-ext-ip" placeholder="留空自动使用节点对外地址" /></div>
+              <div class="field" style="max-width:100px"><label>TURN 端口</label><input id="sd-port" type="number" min="1" max="65535" value="3478" /></div>
+            </div>
+            <div class="field">
+              <label>SSH 私钥 PEM（可选，填了私钥可不填密码）</label>
+              <textarea id="sd-ssh-key" rows="3" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----&#10;...&#10;-----END OPENSSH PRIVATE KEY-----"></textarea>
+            </div>
+            <div class="row">
+              <div class="field" style="max-width:110px"><label>媒体最小端口</label><input id="sd-min-port" type="number" min="1024" max="65535" value="50000" /></div>
+              <div class="field" style="max-width:110px"><label>媒体最大端口</label><input id="sd-max-port" type="number" min="1024" max="65535" value="60000" /></div>
+              <div class="field" style="max-width:95px"><label>优先级</label><input id="sd-priority" type="number" min="1" max="1000" value="100" /></div>
+              <div class="field"><label>备注（可选）</label><input id="sd-note" placeholder="例如：100M BGP" /></div>
+              <button type="button" id="btn-ssh-deploy" style="margin-top:6px" onclick="startSSHDeploy()">一键 SSH 自动部署并纳管</button>
+            </div>
+            <div id="ssh-deploy-panel" class="hidden" style="margin-top:12px;background:#0f172a;color:#e2e8f0;border-radius:8px;padding:12px">
+              <div class="row" style="justify-content:space-between;margin-bottom:8px">
+                <strong id="ssh-deploy-title" style="font-size:13px">SSH 部署日志</strong>
+                <span id="ssh-deploy-badge" class="badge info">执行中</span>
+              </div>
+              <pre id="ssh-deploy-logs" class="mono" style="margin:0;font-size:12px;line-height:1.45;max-height:260px;overflow:auto;white-space:pre-wrap"></pre>
+            </div>
+          </div>
+
+          <div id="relay-add-manual" class="hidden">
+          <div class="row">
+            <div class="field"><label>节点名称</label><input id="r-name" placeholder="例如：香港 CN2 / 广州电信 / 东京 Vultr" /></div>
+            <div class="field" style="max-width:130px"><label>地区标签</label>
+              <select id="r-region">
+                <option value="cn">CN (中国大陆)</option>
+                <option value="hk">HK (中国香港)</option>
+                <option value="tw">TW (中国台湾)</option>
+                <option value="sg">SG (新加坡)</option>
+                <option value="jp">JP (日本)</option>
+                <option value="kr">KR (韩国)</option>
+                <option value="us">US (美国)</option>
+                <option value="eu">EU (欧洲)</option>
+                <option value="global">Global (全球)</option>
+              </select>
+            </div>
+            <div class="field"><label>公网地址 (IP 或域名)</label><input id="r-host" oninput="updateDeployPreview()" placeholder="hk-relay.example.com" /></div>
+            <div class="field" style="max-width:110px"><label>TURN 端口</label><input id="r-port" oninput="updateDeployPreview()" type="number" min="1" max="65535" value="3478" /></div>
+          </div>
+          <div class="row">
+            <div class="field" style="flex:2"><label>Coturn 共享密钥 (COTURN_AUTH_SECRET，加密存库)</label><input id="r-secret" oninput="updateDeployPreview()" class="mono" placeholder="点击右侧生成 64 位随机密钥" /></div>
+            <button type="button" class="secondary" style="margin-top:6px" onclick="generateRelaySecret()">随机生成密钥</button>
+            <div class="field" style="max-width:100px"><label>优先级</label><input id="r-priority" type="number" min="1" max="1000" value="100" /></div>
+            <div class="field" style="max-width:110px"><label>软上限(0不限)</label><input id="r-maxsess" type="number" min="0" value="0" /></div>
+          </div>
+          <div class="row">
+            <div class="field"><label>备注 (运营商/带宽等)</label><input id="r-note" placeholder="例如：100Mbps BGP 跨境优化" /></div>
+            <label style="display:flex;align-items:center;gap:5px;margin-top:8px"><input type="checkbox" id="r-udp" checked /> UDP</label>
+            <label style="display:flex;align-items:center;gap:5px;margin-top:8px"><input type="checkbox" id="r-tcp" checked /> TCP</label>
+            <button style="margin-top:6px" onclick="createRelayNode()">添加节点</button>
+          </div>
+          <div id="relay-deploy-box" class="hidden" style="margin-top:12px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;padding:12px">
+            <div class="row" style="justify-content:space-between;margin-bottom:6px">
+              <strong style="font-size:13px">在目标中继服务器执行以下一键部署命令（自动装 Docker + 启动 Coturn + 放通本机防火墙）</strong>
+              <button type="button" class="sm" onclick="copyDeployCmd()">复制一键命令</button>
+            </div>
+            <pre id="relay-deploy-cmd" class="mono" style="margin:0 0 10px 0;font-size:12px;white-space:pre-wrap;background:#0f172a;color:#e2e8f0;padding:10px;border-radius:6px"></pre>
+            <div class="row" style="justify-content:space-between;margin-bottom:6px">
+              <span style="font-size:12px;color:var(--muted)">或使用仓库 docker/relay-node/docker-compose.yml 搭配 .env：</span>
+              <button type="button" class="secondary sm" onclick="copyDeployEnv()">复制 .env</button>
+            </div>
+            <pre id="relay-deploy-env" class="mono" style="margin:0;font-size:12px;white-space:pre-wrap"></pre>
+          </div>
+          </div>
+        </div>
+
+        <div id="node-cmd-modal" class="card hidden" style="border-color:var(--accent)">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px">
+            <strong id="node-cmd-title" style="font-size:14px">节点一键部署命令</strong>
+            <div class="row">
+              <button type="button" class="sm" onclick="copyText(document.getElementById('node-cmd-text').textContent)">复制命令</button>
+              <button type="button" class="secondary sm" onclick="document.getElementById('node-cmd-modal').classList.add('hidden')">关闭</button>
+            </div>
+          </div>
+          <pre id="node-cmd-text" class="mono" style="margin:0;font-size:12px;white-space:pre-wrap;background:#0f172a;color:#e2e8f0;padding:10px;border-radius:6px"></pre>
+        </div>
+
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px">
+            <h3 style="margin:0;font-size:15px">已配置的中继节点池</h3>
+            <span id="relay-pool-summary" style="font-size:12px;color:var(--muted)"></span>
+          </div>
+          <table>
+            <thead><tr><th>名称 / 地区</th><th>地址</th><th>传输</th><th>健康探测</th><th>客户端测速数</th><th>活跃路由</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody id="relays-tbody"></tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-top:0;font-size:15px">最近自动选路记录（最多 50 条）</h3>
+          <table>
+            <thead><tr><th>时间</th><th>被控端 ↔ 控制端</th><th>首选节点（及备选）</th><th>选路依据</th><th>估算总 RTT</th></tr></thead>
+            <tbody id="routes-tbody"></tbody>
           </table>
         </div>
       </div>
@@ -201,7 +339,7 @@
     }
 
     function switchTab(name) {
-      ['users', 'invites', 'devices', 'gateway'].forEach(t => {
+      ['users', 'invites', 'devices', 'gateway', 'relays'].forEach(t => {
         document.getElementById('panel-' + t).classList.toggle('hidden', t !== name);
         document.getElementById('tab-btn-' + t).classList.toggle('active', t === name);
       });
@@ -226,16 +364,18 @@
 
     async function refreshAll() {
       try {
-        const [uRes, iRes, dRes, gRes] = await Promise.all([
+        const [uRes, iRes, dRes, gRes, rRes] = await Promise.all([
           api('/admin/users'),
           api('/admin/invites'),
           api('/admin/devices'),
-          api('/admin/signal-gateway')
+          api('/admin/signal-gateway'),
+          api('/admin/relay-nodes')
         ]);
         renderUsers(uRes.users || []);
         renderInvites(iRes.invites || []);
         renderDevices(dRes.devices || []);
         renderGateway(gRes);
+        renderRelays(rRes);
       } catch (e) {
         if (/unauthorized|expired|invalid_token/i.test(e.message)) logout();
         showMsg(e.message, false);
@@ -315,12 +455,261 @@
       document.getElementById('gw-conns-tbody').innerHTML = conns.length ? conns.map(c => `
         <tr>
           <td class="mono">#${c.id}</td>
+          <td class="mono">${esc(c.signal_id || '—')}</td>
           <td><span class="badge ${c.auth_method === 'account_token' ? 'ok' : 'info'}">${c.auth_method === 'account_token' ? '客户端密钥 + 账号' : '仅客户端密钥'}</span></td>
           <td class="mono">${esc(c.username || '未登录')}</td>
           <td class="mono">${esc(c.remote_ip || '—')}</td>
           <td>${fmtTime(c.connected_at)}</td>
         </tr>
-      `).join('') : '<tr><td colspan="5" style="color:var(--muted)">暂无通过新网关接入的活跃连接</td></tr>';
+      `).join('') : '<tr><td colspan="6" style="color:var(--muted)">暂无通过新网关接入的活跃连接</td></tr>';
+    }
+
+    let lastGeneratedNonceSecret = '';
+    let deployPollTimer = null;
+
+    function switchRelayAddMode(mode) {
+      const isSSH = mode === 'ssh';
+      document.getElementById('relay-add-ssh').classList.toggle('hidden', !isSSH);
+      document.getElementById('relay-add-manual').classList.toggle('hidden', isSSH);
+      document.getElementById('relay-mode-btn-ssh').className = isSSH ? 'sm' : 'secondary sm';
+      document.getElementById('relay-mode-btn-manual').className = isSSH ? 'secondary sm' : 'sm';
+    }
+
+    async function generateRelaySecret() {
+      try {
+        const res = await api('/admin/relay-nodes/generate-secret', { method: 'POST' });
+        document.getElementById('r-secret').value = res.auth_secret;
+        lastGeneratedNonceSecret = res.nonce_secret || '';
+        updateDeployPreview();
+        showMsg('已生成随机 Coturn 密钥', true);
+      } catch (e) { showMsg(e.message, false); }
+    }
+
+    function shellQuote(s) {
+      return "'" + String(s).replace(/'/g, "'\\''") + "'";
+    }
+
+    function updateDeployPreview() {
+      const host = document.getElementById('r-host').value.trim() || 'YOUR_NODE_PUBLIC_IP';
+      const port = parseInt(document.getElementById('r-port').value, 10) || 3478;
+      const secret = document.getElementById('r-secret').value.trim();
+      if (!secret) return;
+      const scriptURL = window.location.origin + window.location.pathname.replace(/\/admin\/?$/, '') + '/relay-node/install.sh';
+      const cmd = `curl -fsSL ${shellQuote(scriptURL)} | sudo bash -s -- --external-ip ${shellQuote(host)} --port ${port} --min-port 50000 --max-port 60000 --secret ${shellQuote(secret)}`;
+      const envText = [
+        `EXTERNAL_IP=${host}`,
+        `COTURN_PORT=${port}`,
+        `MIN_PORT=50000`,
+        `MAX_PORT=60000`,
+        `COTURN_AUTH_SECRET=${secret}`
+      ].join('\n');
+      document.getElementById('relay-deploy-cmd').textContent = cmd;
+      document.getElementById('relay-deploy-env').textContent = envText;
+      document.getElementById('relay-deploy-box').classList.remove('hidden');
+    }
+
+    function copyDeployCmd() {
+      copyText(document.getElementById('relay-deploy-cmd').textContent);
+    }
+
+    function copyDeployEnv() {
+      const text = document.getElementById('relay-deploy-env').textContent;
+      copyText(text);
+    }
+
+    async function showNodeInstallCmd(id) {
+      try {
+        const res = await api('/admin/relay-nodes/' + id + '/install-command');
+        document.getElementById('node-cmd-title').textContent = `节点「${res.node_name}」一键部署命令`;
+        document.getElementById('node-cmd-text').textContent = res.command;
+        document.getElementById('node-cmd-modal').classList.remove('hidden');
+      } catch (e) { showMsg(e.message, false); }
+    }
+
+    async function startSSHDeploy() {
+      const btn = document.getElementById('btn-ssh-deploy');
+      const payload = {
+        name: document.getElementById('sd-name').value.trim(),
+        region: document.getElementById('sd-region').value,
+        ssh_host: document.getElementById('sd-ssh-host').value.trim(),
+        ssh_port: parseInt(document.getElementById('sd-ssh-port').value, 10) || 22,
+        ssh_user: document.getElementById('sd-ssh-user').value.trim() || 'root',
+        ssh_password: document.getElementById('sd-ssh-pass').value,
+        ssh_private_key: document.getElementById('sd-ssh-key').value.trim(),
+        host: document.getElementById('sd-host').value.trim(),
+        external_ip: document.getElementById('sd-ext-ip').value.trim(),
+        port: parseInt(document.getElementById('sd-port').value, 10) || 3478,
+        min_port: parseInt(document.getElementById('sd-min-port').value, 10) || 50000,
+        max_port: parseInt(document.getElementById('sd-max-port').value, 10) || 60000,
+        priority: parseInt(document.getElementById('sd-priority').value, 10) || 100,
+        note: document.getElementById('sd-note').value.trim()
+      };
+      if (!payload.ssh_host) { showMsg('请填写 SSH 主机地址', false); return; }
+      if (!payload.ssh_password && !payload.ssh_private_key) { showMsg('请填写 SSH 密码或私钥', false); return; }
+      btn.disabled = true;
+      try {
+        const res = await api('/admin/relay-nodes/ssh-deploy', { method: 'POST', body: JSON.stringify(payload) });
+        // Immediately clear sensitive inputs from DOM memory.
+        document.getElementById('sd-ssh-pass').value = '';
+        document.getElementById('sd-ssh-key').value = '';
+        renderDeployJob(res.job);
+        pollDeployJob(res.job.id);
+      } catch (e) {
+        btn.disabled = false;
+        showMsg(e.message, false);
+      }
+    }
+
+    function renderDeployJob(job) {
+      const panel = document.getElementById('ssh-deploy-panel');
+      panel.classList.remove('hidden');
+      document.getElementById('ssh-deploy-title').textContent =
+        `SSH 部署任务 #${job.id} · ${job.node_name} (${job.ssh_host}) · 阶段：${job.step || '—'}`;
+      const badge = document.getElementById('ssh-deploy-badge');
+      if (job.status === 'succeeded') {
+        badge.className = 'badge ok';
+        badge.textContent = job.health && job.health.healthy ? `部署成功 · RTT ${job.health.master_rtt_ms}ms` : '已启动（待放通安全组）';
+      } else if (job.status === 'failed') {
+        badge.className = 'badge off';
+        badge.textContent = '部署失败';
+      } else {
+        badge.className = 'badge info';
+        badge.textContent = '部署中...';
+      }
+      const logEl = document.getElementById('ssh-deploy-logs');
+      logEl.textContent = job.logs || '正在连接目标服务器...';
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function pollDeployJob(jobId) {
+      if (deployPollTimer) clearInterval(deployPollTimer);
+      deployPollTimer = setInterval(async () => {
+        try {
+          const res = await api('/admin/relay-deploy-jobs/' + encodeURIComponent(jobId));
+          renderDeployJob(res.job);
+          if (res.job.status !== 'running') {
+            clearInterval(deployPollTimer);
+            deployPollTimer = null;
+            document.getElementById('btn-ssh-deploy').disabled = false;
+            if (res.job.status === 'succeeded') {
+              showMsg('SSH 自动部署完成，节点已入库！', true);
+              await refreshAll();
+            } else {
+              showMsg('SSH 部署失败：' + (res.job.error || '请查看日志'), false);
+            }
+          }
+        } catch (e) {
+          clearInterval(deployPollTimer);
+          deployPollTimer = null;
+          document.getElementById('btn-ssh-deploy').disabled = false;
+          showMsg(e.message, false);
+        }
+      }, 1200);
+    }
+
+    function renderRelays(r) {
+      const nodes = r.nodes || [];
+      const routes = r.recent_routes || [];
+      document.getElementById('relay-pool-summary').textContent =
+        `共 ${nodes.length} 个节点 · 分布式调度：${r.active_enabled ? '已生效（单会话最多下发 ' + (r.max_ice_nodes || 3) + ' 个最优节点）' : '未启用（回退主控默认 Coturn）'}`;
+
+      document.getElementById('relays-tbody').innerHTML = nodes.length ? nodes.map(n => {
+        const h = n.health || {};
+        let healthHtml = '<span class="badge warn">待探测</span>';
+        if (h.probed) {
+          if (h.healthy) {
+            healthHtml = `<span class="badge ok">健康 ${h.master_rtt_ms > 0 ? h.master_rtt_ms + 'ms' : ''}</span>` +
+              `<div style="font-size:11px;color:var(--muted)">${h.udp_ok ? 'UDP✓' : 'UDP×'} ${h.tcp_ok ? 'TCP✓' : 'TCP×'}</div>`;
+          } else {
+            healthHtml = `<span class="badge off">异常(熔断)</span>` +
+              `<div style="font-size:11px;color:var(--danger)" title="${esc(h.last_error || '')}">${esc((h.last_error || 'unreachable').slice(0, 32))}</div>`;
+          }
+        }
+        const proto = [n.supports_udp ? 'UDP' : '', n.supports_tcp ? 'TCP' : ''].filter(Boolean).join('/');
+        return `
+          <tr>
+            <td><strong>${esc(n.name)}</strong> ${n.is_master ? '<span class="badge ok">主控内置</span> ' : ''}<span class="badge info">${esc((n.region || 'global').toUpperCase())}</span>${n.note ? `<div style="font-size:11px;color:var(--muted)">${esc(n.note)}</div>` : ''}</td>
+            <td class="mono">${esc(n.host)}:${n.port}</td>
+            <td>${esc(proto)} <span style="font-size:11px;color:var(--muted)">P${n.priority}</span></td>
+            <td>${healthHtml}</td>
+            <td>${n.client_probe_count || 0} 台</td>
+            <td>${n.active_sessions || 0}${n.max_sessions > 0 ? '/' + n.max_sessions : ''}</td>
+            <td><span class="badge ${n.enabled ? 'ok' : 'off'}">${n.enabled ? '启用' : '停用'}</span></td>
+            <td class="row">
+              <button class="secondary sm" onclick="probeRelayNode(${n.id})">探测</button>
+              <button class="secondary sm" onclick="showNodeInstallCmd(${n.id})">一键命令</button>
+              <button class="secondary sm" onclick="toggleRelayNode(${n.id}, ${!n.enabled})">${n.enabled ? '停用' : '启用'}</button>
+              <button class="danger sm" onclick="deleteRelayNode(${n.id}, '${esc(n.name)}')">删除</button>
+            </td>
+          </tr>
+        `;
+      }).join('') : '<tr><td colspan="8" style="color:var(--muted)">尚未添加中继节点，当前使用主控本地默认 Coturn。</td></tr>';
+
+      const stratLabel = {
+        both_probed: '双端实测 RTT',
+        single_probed: '单端实测 RTT',
+        multi_region_ice: '多区 ICE 竞速'
+      };
+      document.getElementById('routes-tbody').innerHTML = routes.length ? routes.map(rt => `
+        <tr>
+          <td>${fmtTime(rt.timestamp)}</td>
+          <td class="mono">${esc(rt.transmission_id)} ↔ ${esc(rt.controller_id)}</td>
+          <td><strong>${esc(rt.primary_name)}</strong> <span class="badge info">${esc((rt.primary_region || '').toUpperCase())}</span>${(rt.node_names || []).length > 1 ? `<div style="font-size:11px;color:var(--muted)">备选：${esc(rt.node_names.slice(1).join(' → '))}</div>` : ''}</td>
+          <td><span class="badge ${rt.strategy === 'both_probed' ? 'ok' : 'info'}">${esc(stratLabel[rt.strategy] || rt.strategy)}</span></td>
+          <td class="mono">${rt.estimated_rtt_ms > 0 ? rt.estimated_rtt_ms + ' ms' : '—'}</td>
+        </tr>
+      `).join('') : '<tr><td colspan="5" style="color:var(--muted)">暂无分布式选路记录</td></tr>';
+    }
+
+    async function createRelayNode() {
+      try {
+        const payload = {
+          name: document.getElementById('r-name').value.trim(),
+          region: document.getElementById('r-region').value,
+          host: document.getElementById('r-host').value.trim(),
+          port: parseInt(document.getElementById('r-port').value, 10) || 3478,
+          auth_secret: document.getElementById('r-secret').value.trim(),
+          priority: parseInt(document.getElementById('r-priority').value, 10) || 100,
+          max_sessions: parseInt(document.getElementById('r-maxsess').value, 10) || 0,
+          note: document.getElementById('r-note').value.trim(),
+          supports_udp: document.getElementById('r-udp').checked,
+          supports_tcp: document.getElementById('r-tcp').checked,
+          enabled: true
+        };
+        await api('/admin/relay-nodes', { method: 'POST', body: JSON.stringify(payload) });
+        updateDeployPreview();
+        document.getElementById('r-name').value = '';
+        document.getElementById('r-host').value = '';
+        document.getElementById('r-note').value = '';
+        showMsg('中继节点已添加，主控正在探测连通性', true);
+        await refreshAll();
+      } catch (e) { showMsg(e.message, false); }
+    }
+
+    async function probeRelayNode(id) {
+      try {
+        const res = await api('/admin/relay-nodes/' + id + '/probe', { method: 'POST' });
+        const h = res.health || {};
+        showMsg(h.healthy ? `探测成功：主控 RTT ${h.master_rtt_ms}ms (UDP:${h.udp_ok ? '✓' : '×'} TCP:${h.tcp_ok ? '✓' : '×'})` : `探测失败：${h.last_error || '不可达'}`, !!h.healthy);
+        await refreshAll();
+      } catch (e) { showMsg(e.message, false); }
+    }
+
+    async function toggleRelayNode(id, enabled) {
+      try {
+        await api('/admin/relay-nodes/' + id, { method: 'PATCH', body: JSON.stringify({ enabled }) });
+        showMsg(enabled ? '节点已启用' : '节点已停用', true);
+        await refreshAll();
+      } catch (e) { showMsg(e.message, false); }
+    }
+
+    async function deleteRelayNode(id, name) {
+      if (!confirm('确认删除中继节点「' + name + '」？')) return;
+      try {
+        await api('/admin/relay-nodes/' + id, { method: 'DELETE' });
+        showMsg('已删除节点 ' + name, true);
+        await refreshAll();
+      } catch (e) { showMsg(e.message, false); }
     }
 
     async function setGatewayMode(mode, disconnectAnonymous) {

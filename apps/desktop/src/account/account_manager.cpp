@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "account_client.h"
+#include "relay_prober.h"
 #include "rd_log.h"
 
 namespace crossdesk::account {
@@ -108,6 +109,14 @@ void AccountManager::Start(const std::filesystem::path& config_dir) {
   }
 }
 
+void AccountManager::SetRelayClientKey(const std::string& client_key) {
+  std::lock_guard lock(mutex_);
+  relay_client_key_ = Trim(client_key);
+  if (running_) {
+    MaybeScheduleRelayProbeLocked(std::chrono::steady_clock::now());
+  }
+}
+
 void AccountManager::Stop() {
   std::string api_base;
   std::string access_token;
@@ -161,8 +170,9 @@ void AccountManager::UpdateLocalHostInfo(const std::string& device_id,
     local_in_control_ = in_control;
     local_controlled_by_ = clean_controller;
 
+    const auto probe_now = std::chrono::steady_clock::now();
     if (session_.LoggedIn()) {
-      const auto now = std::chrono::steady_clock::now();
+      const auto now = probe_now;
       if (session_.auto_bind_local && normalized_id.size() >= 6) {
         const bool control_changed =
             in_control != last_synced_in_control_ ||
@@ -201,6 +211,7 @@ void AccountManager::UpdateLocalHostInfo(const std::string& device_id,
         cv_.notify_one();
       }
     }
+    MaybeScheduleRelayProbeLocked(probe_now);
   }
 }
 
@@ -596,7 +607,10 @@ void AccountManager::NotifySystemWake() {
   bool should_abort_sse = false;
   {
     std::lock_guard lock(mutex_);
-    if (!running_ || !session_.LoggedIn()) return;
+    if (!running_) return;
+    last_relay_probe_at_ = {};
+    MaybeScheduleRelayProbeLocked(std::chrono::steady_clock::now());
+    if (!session_.LoggedIn()) return;
     local_sync_backoff_until_ = {};
     last_heartbeat_at_ = {};
     last_devices_refresh_at_ = {};
@@ -1061,6 +1075,71 @@ bool AccountManager::SyncLocalBindOnWorker(bool force_bind,
     FetchDevicesOnWorker();
   }
   return true;
+}
+
+void AccountManager::MaybeScheduleRelayProbeLocked(
+    std::chrono::steady_clock::time_point now) {
+  if (!running_ || relay_probe_queued_) return;
+  if (!session_.LoggedIn() && relay_client_key_.empty()) return;
+  if (local_device_id_.size() < 6) return;
+  const bool due = last_relay_probe_at_.time_since_epoch().count() == 0 ||
+                   (now - last_relay_probe_at_) >= relay_probe_interval_;
+  if (!due) return;
+  relay_probe_queued_ = true;
+  last_relay_probe_at_ = now;
+  tasks_.push_back(WorkerTask{[this] { ProbeRelaysOnWorker(); }, false});
+  cv_.notify_one();
+}
+
+void AccountManager::ProbeRelaysOnWorker() {
+  struct ClearGuard {
+    AccountManager* self;
+    ~ClearGuard() {
+      std::lock_guard lock(self->mutex_);
+      self->relay_probe_queued_ = false;
+    }
+  } guard{this};
+
+  std::string api_base;
+  std::string access_token;
+  std::string client_key;
+  std::string device_id;
+  {
+    std::lock_guard lock(mutex_);
+    if (!running_) return;
+    api_base = session_.api_base_url.empty() ? std::string(kDefaultAccountApiBase)
+                                             : session_.api_base_url;
+    access_token = session_.LoggedIn() ? session_.access_token : std::string();
+    client_key = relay_client_key_;
+    device_id = local_device_id_;
+  }
+  if (device_id.size() < 6 || (access_token.empty() && client_key.empty())) {
+    return;
+  }
+
+  const auto list_res =
+      AccountClient::ListRelayNodes(api_base, access_token, client_key);
+  if (!list_res.ok) {
+    return;
+  }
+  if (list_res.value.probe_interval_sec >= 30 &&
+      list_res.value.probe_interval_sec <= 3600) {
+    std::lock_guard lock(mutex_);
+    relay_probe_interval_ = std::chrono::seconds(list_res.value.probe_interval_sec);
+  }
+  if (list_res.value.nodes.empty()) {
+    return;
+  }
+
+  const auto samples = ProbeRelayNodes(list_res.value.nodes);
+  if (samples.empty()) return;
+
+  const auto rep_res = AccountClient::ReportRelayProbes(
+      api_base, access_token, client_key, device_id, samples);
+  if (rep_res.ok) {
+    LOG_INFO("Reported {} relay latency probes for device {}", samples.size(),
+             device_id);
+  }
 }
 
 void AccountManager::SetMessages(const std::string& status,

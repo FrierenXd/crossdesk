@@ -691,7 +691,7 @@ function setup_targets()
             add_defines("CPPHTTPLIB_USE_CERTS_FROM_MACOSX_KEYCHAIN")
             add_frameworks("Security", "CoreFoundation")
         elseif is_os("windows") then
-            add_syslinks("Crypt32", {public = true})
+            add_syslinks("Crypt32", "ws2_32", {public = true})
         end
 
     target("tools")

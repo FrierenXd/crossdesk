@@ -1,10 +1,12 @@
 package api
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/subtle"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -31,6 +33,7 @@ type SignalConnectionView struct {
 	ID          uint64 `json:"id"`
 	UserID      int64  `json:"user_id,omitempty"`
 	Username    string `json:"username,omitempty"`
+	SignalID    string `json:"signal_id,omitempty"`
 	AuthMethod  string `json:"auth_method"`
 	RemoteIP    string `json:"remote_ip"`
 	ConnectedAt int64  `json:"connected_at"`
@@ -45,6 +48,7 @@ type signalGateway struct {
 	mu                 sync.RWMutex
 	nextID             uint64
 	conns              map[uint64]*activeSignalConn
+	bySignalID         map[string]uint64
 	acceptedTotal      uint64
 	rejectedTotal      uint64
 	lastRejectedAt     int64
@@ -54,7 +58,8 @@ type signalGateway struct {
 
 func newSignalGateway() *signalGateway {
 	return &signalGateway{
-		conns: make(map[uint64]*activeSignalConn),
+		conns:      make(map[uint64]*activeSignalConn),
+		bySignalID: make(map[string]uint64),
 	}
 }
 
@@ -89,8 +94,55 @@ func (g *signalGateway) register(userID int64, username, authMethod, remoteIP st
 
 func (g *signalGateway) unregister(id uint64) {
 	g.mu.Lock()
+	if c, ok := g.conns[id]; ok && c.view.SignalID != "" {
+		if curID, exists := g.bySignalID[c.view.SignalID]; exists && curID == id {
+			delete(g.bySignalID, c.view.SignalID)
+		}
+	}
 	delete(g.conns, id)
 	g.mu.Unlock()
+}
+
+func (g *signalGateway) bindSignalID(connID uint64, signalID string) {
+	signalID = strings.TrimSpace(signalID)
+	if signalID == "" {
+		return
+	}
+	g.mu.Lock()
+	if c, ok := g.conns[connID]; ok {
+		if c.view.SignalID != "" && c.view.SignalID != signalID {
+			if curID, exists := g.bySignalID[c.view.SignalID]; exists && curID == connID {
+				delete(g.bySignalID, c.view.SignalID)
+			}
+		}
+		c.view.SignalID = signalID
+		g.bySignalID[signalID] = connID
+	}
+	g.mu.Unlock()
+}
+
+func (g *signalGateway) getSignalID(connID uint64) string {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	if c, ok := g.conns[connID]; ok {
+		return c.view.SignalID
+	}
+	return ""
+}
+
+func (g *signalGateway) lookupSignalUserIP(signalID string) string {
+	signalID = strings.TrimSpace(signalID)
+	if signalID == "" {
+		return ""
+	}
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	if id, ok := g.bySignalID[signalID]; ok {
+		if c, ok := g.conns[id]; ok {
+			return c.view.RemoteIP
+		}
+	}
+	return ""
 }
 
 func (g *signalGateway) DisconnectUser(userID int64) int {
@@ -200,7 +252,6 @@ func (s *Server) buildUpstreamUpgradeRequest(r *http.Request, remoteIP string) [
 		"Sec-WebSocket-Key",
 		"Sec-WebSocket-Version",
 		"Sec-WebSocket-Protocol",
-		"Sec-WebSocket-Extensions",
 		"Origin",
 		"User-Agent",
 	}
@@ -347,19 +398,152 @@ func (s *Server) handleSignalGateway(w http.ResponseWriter, r *http.Request) {
 		s.gateway.unregister(connID)
 	}()
 
+	upstreamReader := bufio.NewReader(upstreamConn)
+	statusCode, rawUpgradeResp, err := readHTTPUpgradeResponse(upstreamReader)
+	if err != nil {
+		return
+	}
+	if _, err := clientConn.Write(rawUpgradeResp); err != nil {
+		return
+	}
+	if statusCode != http.StatusSwitchingProtocols {
+		_, _ = io.Copy(clientConn, upstreamReader)
+		return
+	}
+
 	done := make(chan struct{}, 2)
 	go func() {
-		_, _ = io.Copy(upstreamConn, clientRW.Reader)
+		_ = relayWSFrames(clientRW.Reader, upstreamConn, true, nil)
 		closeBoth()
 		done <- struct{}{}
 	}()
 	go func() {
-		_, _ = io.Copy(clientConn, upstreamConn)
+		_ = relayWSFrames(upstreamReader, clientConn, false, func(payload []byte) []byte {
+			return s.rewriteServerSignalMessage(connID, remoteIP, payload)
+		})
 		closeBoth()
 		done <- struct{}{}
 	}()
 	<-done
 	<-done
+}
+
+func (s *Server) rewriteServerSignalMessage(connID uint64, connRemoteIP string, payload []byte) []byte {
+	trimmed := bytes.TrimSpace(payload)
+	if len(trimmed) < 2 || trimmed[0] != '{' {
+		return payload
+	}
+	// Fast pre-filter: only parse JSON for messages that bind identity or carry ICE/TURN config.
+	if !bytes.Contains(trimmed, []byte(`"login"`)) &&
+		!bytes.Contains(trimmed, []byte(`"user_join_transmission"`)) &&
+		!bytes.Contains(trimmed, []byte(`"offer"`)) {
+		return payload
+	}
+
+	var msg map[string]any
+	if err := json.Unmarshal(trimmed, &msg); err != nil {
+		return payload
+	}
+	msgType, _ := msg["type"].(string)
+	switch msgType {
+	case "login":
+		status, _ := msg["status"].(string)
+		userID, _ := msg["user_id"].(string)
+		if status == "success" && userID != "" {
+			s.gateway.bindSignalID(connID, userID)
+			// Rewrite legacy login TURN credentials only if distributed relay nodes are active
+			// and upstream sent a legacy "turn" block.
+			if _, hasTurn := msg["turn"]; hasTurn && s.relays != nil && s.relays.HasActiveNodes() {
+				if best, ok := s.relays.SelectBestNodeForSingleClient(userID, connRemoteIP); ok {
+					if _, turnObj, err := s.relays.BuildICEPayload([]activeRelayNode{best}, userID); err == nil && turnObj != nil {
+						msg["turn"] = turnObj
+						if rewritten, err := json.Marshal(msg); err == nil {
+							return rewritten
+						}
+					}
+				}
+			}
+		}
+		return payload
+
+	case "user_join_transmission":
+		status, _ := msg["status"].(string)
+		if status != "success" || s.relays == nil || !s.relays.HasActiveNodes() {
+			return payload
+		}
+		txID, _ := msg["transmission_id"].(string)
+		ctrlID, _ := msg["user_id"].(string)
+		hostID := s.gateway.getSignalID(connID)
+		if hostID == "" {
+			hostID = txID
+		}
+		if hostID == "" {
+			return payload
+		}
+		ctrlIP := s.gateway.lookupSignalUserIP(ctrlID)
+		nodes, strategy, estRTT := s.relays.SelectNodesForSession(txID, hostID, connRemoteIP, ctrlID, ctrlIP, false)
+		if len(nodes) == 0 {
+			return payload
+		}
+		iceObj, turnObj, err := s.relays.BuildICEPayload(nodes, hostID)
+		if err != nil {
+			return payload
+		}
+		if _, hasICE := msg["ice"]; hasICE || iceObj != nil {
+			msg["ice"] = iceObj
+		}
+		if turnObj != nil {
+			msg["turn"] = turnObj
+		}
+		log.Printf("relay-route session tx=%s host=%s ctrl=%s primary=%s(%s) count=%d strategy=%s est_rtt=%dms",
+			txID, hostID, ctrlID, nodes[0].Name, nodes[0].Region, len(nodes), strategy, estRTT)
+		if rewritten, err := json.Marshal(msg); err == nil {
+			return rewritten
+		}
+		return payload
+
+	case "offer":
+		if s.relays == nil || !s.relays.HasActiveNodes() {
+			return payload
+		}
+		_, hasICE := msg["ice"]
+		_, hasTurn := msg["turn"]
+		if !hasICE && !hasTurn {
+			return payload
+		}
+		txID, _ := msg["transmission_id"].(string)
+		hostID, _ := msg["remote_user_id"].(string)
+		if hostID == "" {
+			hostID = txID
+		}
+		ctrlID := s.gateway.getSignalID(connID)
+		if ctrlID == "" {
+			return payload
+		}
+		hostIP := s.gateway.lookupSignalUserIP(hostID)
+		// Reuse cached session route so Controller and Host get identical primary & fallback relay order.
+		nodes, _, _ := s.relays.SelectNodesForSession(txID, hostID, hostIP, ctrlID, connRemoteIP, true)
+		if len(nodes) == 0 {
+			return payload
+		}
+		iceObj, turnObj, err := s.relays.BuildICEPayload(nodes, ctrlID)
+		if err != nil {
+			return payload
+		}
+		if hasICE {
+			msg["ice"] = iceObj
+		}
+		if turnObj != nil {
+			msg["turn"] = turnObj
+		}
+		if rewritten, err := json.Marshal(msg); err == nil {
+			return rewritten
+		}
+		return payload
+
+	default:
+		return payload
+	}
 }
 
 func (s *Server) handleAdminGetSignalGateway(w http.ResponseWriter, r *http.Request) {

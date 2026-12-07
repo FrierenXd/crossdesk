@@ -69,6 +69,28 @@ struct ConnectCredential {
   std::string access_password;
 };
 
+struct RelayNodeInfo {
+  int64_t id = 0;
+  std::string name;
+  std::string region;
+  std::string host;
+  int port = 3478;
+  bool supports_udp = true;
+  bool supports_tcp = true;
+};
+
+struct RelayNodeList {
+  std::vector<RelayNodeInfo> nodes;
+  int probe_interval_sec = 180;
+};
+
+struct RelayProbeSample {
+  int64_t node_id = 0;
+  double rtt_ms = 0.0;
+  double loss_pct = 100.0;
+  bool ok = false;
+};
+
 template <typename T>
 struct ApiResult {
   bool ok = false;

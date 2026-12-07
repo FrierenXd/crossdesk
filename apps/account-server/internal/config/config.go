@@ -30,6 +30,15 @@ type Config struct {
 	SignalUpstreamHost string
 	SignalUpstreamTLS  bool
 	SignalAuthMode     string
+	RelayCredentialTTL time.Duration
+	RelayProbeInterval time.Duration
+	RelayMaxICENodes   int
+	MasterRelayHost     string
+	MasterRelayPort     int
+	MasterRelaySecret   string
+	MasterRelayName     string
+	MasterRelayRegion   string
+	MasterRelayPriority int
 }
 
 func Load() (*Config, error) {
@@ -52,6 +61,15 @@ func Load() (*Config, error) {
 		SignalUpstreamHost: envOrDefault("SIGNAL_UPSTREAM_HOST", "uu.chengyifei.top:9099"),
 		SignalUpstreamTLS:  envBoolOrDefault("SIGNAL_UPSTREAM_TLS", true),
 		SignalAuthMode:     normalizeSignalAuthMode(os.Getenv("SIGNAL_AUTH_MODE")),
+		RelayCredentialTTL: time.Duration(envIntRange("RELAY_CREDENTIAL_TTL_SEC", 3600, 60, 86400)) * time.Second,
+		RelayProbeInterval: time.Duration(envIntNonNegative("RELAY_PROBE_INTERVAL_SEC", 30)) * time.Second,
+		RelayMaxICENodes:   envIntRange("RELAY_MAX_ICE_NODES", 3, 1, 4),
+		MasterRelayHost:     strings.TrimSpace(os.Getenv("MASTER_RELAY_HOST")),
+		MasterRelayPort:     envIntRange("MASTER_RELAY_PORT", 3478, 1, 65535),
+		MasterRelaySecret:   strings.TrimSpace(os.Getenv("MASTER_RELAY_SECRET")),
+		MasterRelayName:     envOrDefault("MASTER_RELAY_NAME", "主控内置中继"),
+		MasterRelayRegion:   strings.ToLower(envOrDefault("MASTER_RELAY_REGION", "global")),
+		MasterRelayPriority: envIntRange("MASTER_RELAY_PRIORITY", 100, 1, 1000),
 	}
 
 	if cfg.AppSecretKey == "" {
@@ -124,6 +142,30 @@ func envIntOrDefault(key string, fallback int) int {
 	}
 	parsed, err := strconv.Atoi(val)
 	if err != nil || parsed <= 0 {
+		return fallback
+	}
+	return parsed
+}
+
+func envIntRange(key string, fallback, minVal, maxVal int) int {
+	val := strings.TrimSpace(os.Getenv(key))
+	if val == "" {
+		return fallback
+	}
+	parsed, err := strconv.Atoi(val)
+	if err != nil || parsed < minVal || parsed > maxVal {
+		return fallback
+	}
+	return parsed
+}
+
+func envIntNonNegative(key string, fallback int) int {
+	val := strings.TrimSpace(os.Getenv(key))
+	if val == "" {
+		return fallback
+	}
+	parsed, err := strconv.Atoi(val)
+	if err != nil || parsed < 0 {
 		return fallback
 	}
 	return parsed

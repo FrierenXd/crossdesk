@@ -85,6 +85,15 @@ class AccountClient {
                                       const std::string& access_token,
                                       const std::string& device_id);
 
+  static ApiResult<RelayNodeList> ListRelayNodes(
+      const std::string& api_base, const std::string& access_token,
+      const std::string& client_key);
+
+  static VoidResult ReportRelayProbes(
+      const std::string& api_base, const std::string& access_token,
+      const std::string& client_key, const std::string& device_id,
+      const std::vector<RelayProbeSample>& probes);
+
   static SseStreamResult StreamDeviceEvents(
       const std::string& api_base, const std::string& access_token,
       const SseConnectedCallback& on_connected,

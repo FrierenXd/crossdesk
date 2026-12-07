@@ -80,6 +80,33 @@ else
   grep -q '^SIGNAL_AUTH_MODE=' .env || echo 'SIGNAL_AUTH_MODE=client_key' >> .env
 fi
 
+upsert_env() {
+  local key="$1"
+  local val="$2"
+  local tmp
+  tmp="$(mktemp)"
+  grep -v "^${key}=" .env > "${tmp}" || true
+  printf '%s=%s\n' "${key}" "${val}" >> "${tmp}"
+  mv "${tmp}" .env
+  chmod 600 .env
+}
+
+if docker inspect crossdesk_coturn >/dev/null 2>&1; then
+  COTURN_ARGS="$(docker inspect --format '{{range .Config.Cmd}}{{println .}}{{end}}' crossdesk_coturn 2>/dev/null || true)"
+  COTURN_EXT_RAW="$(printf '%s\n' "${COTURN_ARGS}" | sed -n 's/^--external-ip=//p' | head -n 1)"
+  COTURN_HOST="${COTURN_EXT_RAW%%/*}"
+  COTURN_PORT="$(printf '%s\n' "${COTURN_ARGS}" | sed -n 's/^--listening-port=//p' | head -n 1)"
+  COTURN_SECRET="$(printf '%s\n' "${COTURN_ARGS}" | sed -n 's/^--static-auth-secret=//p' | head -n 1)"
+  if [[ -n "${COTURN_HOST}" && -n "${COTURN_SECRET}" ]]; then
+    upsert_env "MASTER_RELAY_HOST" "${COTURN_HOST}"
+    upsert_env "MASTER_RELAY_PORT" "${COTURN_PORT:-3478}"
+    upsert_env "MASTER_RELAY_SECRET" "${COTURN_SECRET}"
+    grep -q '^MASTER_RELAY_NAME=' .env || echo 'MASTER_RELAY_NAME=主控内置中继' >> .env
+    grep -q '^MASTER_RELAY_REGION=' .env || echo 'MASTER_RELAY_REGION=global' >> .env
+    echo "Synced built-in crossdesk_coturn (${COTURN_HOST}:${COTURN_PORT:-3478}) into MASTER_RELAY_* config."
+  fi
+fi
+
 docker compose up -d --build
 
 SITE_CONF="/opt/crossdesk-web/site.conf"

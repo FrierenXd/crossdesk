@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"net"
 	"net/http"
 	"regexp"
@@ -34,6 +35,8 @@ type Server struct {
 	releases *releaseCache
 	hub      *eventHub
 	gateway  *signalGateway
+	relays   *relayManager
+	deploys  *relayDeployManager
 }
 
 func NewServer(cfg *config.Config, st *store.Store, cm *crypto.Manager) *Server {
@@ -46,6 +49,21 @@ func NewServer(cfg *config.Config, st *store.Store, cm *crypto.Manager) *Server 
 		releases: newReleaseCache(),
 		hub:      newEventHub(),
 		gateway:  newSignalGateway(),
+		relays:   newRelayManager(st, cm, cfg.RelayCredentialTTL, cfg.RelayProbeInterval, cfg.RelayMaxICENodes),
+		deploys:  newRelayDeployManager(),
+	}
+	if cfg.MasterRelayHost != "" && cfg.MasterRelaySecret != "" {
+		if err := s.relays.EnsureMasterRelayNode(
+			context.Background(),
+			cfg.MasterRelayHost,
+			cfg.MasterRelayPort,
+			cfg.MasterRelaySecret,
+			cfg.MasterRelayName,
+			cfg.MasterRelayRegion,
+			cfg.MasterRelayPriority,
+		); err != nil {
+			log.Printf("relay-manager auto-register master node failed: %v", err)
+		}
 	}
 	s.registerRoutes()
 	s.startExpiryWatcher()
@@ -53,6 +71,9 @@ func NewServer(cfg *config.Config, st *store.Store, cm *crypto.Manager) *Server 
 }
 
 func (s *Server) Close() {
+	if s.relays != nil {
+		s.relays.Close()
+	}
 	if s.gateway != nil {
 		s.gateway.CloseAll()
 	}
@@ -80,8 +101,11 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/releases/latest", s.handleLatestRelease)
 	s.mux.HandleFunc("GET /downloads/latest/version.json", s.handleDownloadManifest)
 	s.mux.HandleFunc("GET /downloads/{tag}/{filename}", s.handleDownloadProxy)
+	s.mux.HandleFunc("GET /relay-node/install.sh", s.handleRelayInstallScript)
 	s.mux.HandleFunc("GET /api/v1/events", s.handleEvents)
 	s.mux.HandleFunc("GET /signal", s.handleSignalGateway)
+	s.mux.HandleFunc("GET /api/v1/relay-nodes", s.handleClientListRelayNodes)
+	s.mux.HandleFunc("POST /api/v1/relay-probes", s.handleClientReportRelayProbes)
 
 	// Auth endpoints (public registration is closed; register requires invite_code)
 	s.mux.HandleFunc("POST /api/v1/auth/login", s.rateLimit(s.handleLogin))
@@ -113,6 +137,16 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/admin/devices", s.requireAdmin(s.handleAdminListDevices))
 	s.mux.HandleFunc("GET /api/v1/admin/signal-gateway", s.requireAdmin(s.handleAdminGetSignalGateway))
 	s.mux.HandleFunc("PATCH /api/v1/admin/signal-gateway", s.requireAdmin(s.handleAdminUpdateSignalGateway))
+	s.mux.HandleFunc("GET /api/v1/admin/relay-nodes", s.requireAdmin(s.handleAdminListRelayNodes))
+	s.mux.HandleFunc("POST /api/v1/admin/relay-nodes", s.requireAdmin(s.handleAdminCreateRelayNode))
+	s.mux.HandleFunc("POST /api/v1/admin/relay-nodes/generate-secret", s.requireAdmin(s.handleAdminGenerateRelaySecret))
+	s.mux.HandleFunc("POST /api/v1/admin/relay-nodes/ssh-deploy", s.requireAdmin(s.handleAdminSSHDeployRelayNode))
+	s.mux.HandleFunc("GET /api/v1/admin/relay-deploy-jobs", s.requireAdmin(s.handleAdminListDeployJobs))
+	s.mux.HandleFunc("GET /api/v1/admin/relay-deploy-jobs/{id}", s.requireAdmin(s.handleAdminGetDeployJob))
+	s.mux.HandleFunc("PATCH /api/v1/admin/relay-nodes/{id}", s.requireAdmin(s.handleAdminUpdateRelayNode))
+	s.mux.HandleFunc("DELETE /api/v1/admin/relay-nodes/{id}", s.requireAdmin(s.handleAdminDeleteRelayNode))
+	s.mux.HandleFunc("POST /api/v1/admin/relay-nodes/{id}/probe", s.requireAdmin(s.handleAdminProbeRelayNode))
+	s.mux.HandleFunc("GET /api/v1/admin/relay-nodes/{id}/install-command", s.requireAdmin(s.handleAdminRelayNodeInstallCommand))
 }
 
 func (s *Server) handleRootRedirect(w http.ResponseWriter, r *http.Request) {
@@ -519,13 +553,20 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
 	deviceID := crypto.NormalizeDeviceID(r.PathValue("device_id"))
 	var req struct {
-		Hostname       string `json:"hostname"`
-		OS             string `json:"os"`
-		AccessPassword string `json:"access_password"`
-		InControl      *bool   `json:"in_control"`
-		ControlledBy   *string `json:"controlled_by"`
+		Hostname       string                  `json:"hostname"`
+		OS             string                  `json:"os"`
+		AccessPassword string                  `json:"access_password"`
+		InControl      *bool                   `json:"in_control"`
+		ControlledBy   *string                 `json:"controlled_by"`
+		RelayProbes    []ClientRelayProbeInput `json:"relay_probes"`
 	}
 	_ = decodeJSON(r, &req)
+	if len(req.RelayProbes) > 0 && s.relays != nil {
+		if len(req.RelayProbes) > 64 {
+			req.RelayProbes = req.RelayProbes[:64]
+		}
+		s.relays.RecordClientProbes(deviceID, s.clientIP(r), req.RelayProbes)
+	}
 	var encPtr *string
 	if req.AccessPassword != "" {
 		enc, err := s.crypto.EncryptSecret(req.AccessPassword)

@@ -155,7 +155,8 @@ RawHttpResponse SendJsonRequest(const std::string& api_base,
                                 const std::string& endpoint,
                                 const std::string& bearer_token,
                                 const nlohmann::json* payload,
-                                int timeout_sec = 10) {
+                                int timeout_sec = 10,
+                                const std::string& client_key = "") {
   RawHttpResponse resp;
   const auto parsed = ParseApiBaseUrl(api_base);
   if (!parsed.valid) {
@@ -169,6 +170,9 @@ RawHttpResponse SendJsonRequest(const std::string& api_base,
   };
   if (!bearer_token.empty()) {
     headers.emplace("Authorization", "Bearer " + bearer_token);
+  }
+  if (!client_key.empty()) {
+    headers.emplace("X-CrossDesk-Client-Key", client_key);
   }
 
   const std::string full_path = parsed.base_path + endpoint;
@@ -548,6 +552,73 @@ VoidResult AccountClient::MarkDeviceOffline(const std::string& api_base,
   const auto raw =
       SendJsonRequest(api_base, "POST", "/devices/" + device_id + "/offline",
                       access_token, &body, 2);
+  VoidResult out;
+  out.status_code = raw.status;
+  if (!raw.transport_ok || raw.status < 200 || raw.status >= 300) {
+    ExtractError(raw, out.status_code, out.error_code, out.error_message);
+    return out;
+  }
+  out.ok = true;
+  return out;
+}
+
+ApiResult<RelayNodeList> AccountClient::ListRelayNodes(
+    const std::string& api_base, const std::string& access_token,
+    const std::string& client_key) {
+  const auto raw = SendJsonRequest(api_base, "GET", "/relay-nodes",
+                                   access_token, nullptr, 5, client_key);
+  ApiResult<RelayNodeList> out;
+  out.status_code = raw.status;
+  if (!raw.transport_ok || raw.status < 200 || raw.status >= 300) {
+    ExtractError(raw, out.status_code, out.error_code, out.error_message);
+    return out;
+  }
+  auto j = nlohmann::json::parse(raw.body, nullptr, false);
+  if (j.is_discarded() || !j.is_object()) {
+    out.error_code = "invalid_response";
+    out.error_message = "Invalid relay node list response";
+    return out;
+  }
+  out.value.probe_interval_sec = j.value("probe_interval_sec", 180);
+  if (j.contains("nodes") && j["nodes"].is_array()) {
+    for (const auto& item : j["nodes"]) {
+      if (!item.is_object()) continue;
+      RelayNodeInfo info;
+      info.id = item.value("id", static_cast<int64_t>(0));
+      info.name = item.value("name", std::string());
+      info.region = item.value("region", std::string("global"));
+      info.host = item.value("host", std::string());
+      info.port = item.value("port", 3478);
+      info.supports_udp = item.value("supports_udp", true);
+      info.supports_tcp = item.value("supports_tcp", true);
+      if (info.id > 0 && !info.host.empty() && info.port > 0) {
+        out.value.nodes.push_back(std::move(info));
+      }
+    }
+  }
+  out.ok = true;
+  return out;
+}
+
+VoidResult AccountClient::ReportRelayProbes(
+    const std::string& api_base, const std::string& access_token,
+    const std::string& client_key, const std::string& device_id,
+    const std::vector<RelayProbeSample>& probes) {
+  nlohmann::json arr = nlohmann::json::array();
+  for (const auto& sample : probes) {
+    arr.push_back({
+        {"node_id", sample.node_id},
+        {"rtt_ms", sample.rtt_ms},
+        {"loss_pct", sample.loss_pct},
+        {"ok", sample.ok},
+    });
+  }
+  nlohmann::json body = {
+      {"device_id", device_id},
+      {"probes", std::move(arr)},
+  };
+  const auto raw = SendJsonRequest(api_base, "POST", "/relay-probes",
+                                   access_token, &body, 5, client_key);
   VoidResult out;
   out.status_code = raw.status;
   if (!raw.transport_ok || raw.status < 200 || raw.status >= 300) {

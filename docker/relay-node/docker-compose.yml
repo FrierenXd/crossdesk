@@ -1,0 +1,24 @@
+services:
+  coturn:
+    image: coturn/coturn:4.6.3-alpine
+    container_name: crossdesk-relay-coturn
+    restart: unless-stopped
+    network_mode: host
+    command:
+      - -n
+      - --log-file=stdout
+      - --listening-port=${COTURN_PORT:-3478}
+      - --min-port=${MIN_PORT:-50000}
+      - --max-port=${MAX_PORT:-60000}
+      - --external-ip=${EXTERNAL_IP}
+      - --realm=${COTURN_REALM:-crossdesk.relay}
+      - --use-auth-secret
+      - --static-auth-secret=${COTURN_AUTH_SECRET}
+      - --fingerprint
+      - --no-multicast-peers
+      - --no-cli
+      - --no-loopback-peers
+      - --stale-nonce=600
+      - --total-quota=${COTURN_TOTAL_QUOTA:-0}
+      - --user-quota=${COTURN_USER_QUOTA:-0}
+      - --max-bps=${COTURN_MAX_BPS:-0}

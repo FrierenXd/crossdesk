@@ -1420,6 +1420,9 @@ int GuiApplication::Run(bool login_launch) {
 #endif
   account_manager_ = std::make_unique<account::AccountManager>();
   account_manager_->Start(path_manager_->GetConfigPath());
+  if (config_center_) {
+    account_manager_->SetRelayClientKey(config_center_->GetSignalClientKey());
+  }
   {
     const auto initial_account = account_manager_->Snapshot();
     const std::string initial_relay_token =
