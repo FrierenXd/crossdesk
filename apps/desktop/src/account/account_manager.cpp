@@ -249,6 +249,8 @@ void AccountManager::RequestLogin(const std::string& username,
                                            ? session_.user.username
                                            : session_.user.display_name);
       error_message_.clear();
+      status_is_connecting_ = false;
+      connecting_device_id_.clear();
       BumpRevisionLocked();
       NotifySseSessionChangedLocked();
     }
@@ -307,6 +309,8 @@ void AccountManager::RequestRegister(const std::string& username,
       if (store_) store_->Save(session_);
       status_message_ = "注册并登录成功";
       error_message_.clear();
+      status_is_connecting_ = false;
+      connecting_device_id_.clear();
       BumpRevisionLocked();
       NotifySseSessionChangedLocked();
     }
@@ -354,6 +358,8 @@ void AccountManager::RequestLogout() {
       if (store_) store_->Save(session_);
       status_message_ = "已退出登录";
       error_message_.clear();
+      status_is_connecting_ = false;
+      connecting_device_id_.clear();
       BumpRevisionLocked();
       NotifySseSessionChangedLocked();
     }
@@ -582,6 +588,8 @@ void AccountManager::RequestConnectDevice(const std::string& device_id) {
       status_message_ = "正在连接 " + (res.value.alias.empty() ? norm_id
                                                                : res.value.alias);
       error_message_.clear();
+      status_is_connecting_ = true;
+      connecting_device_id_ = norm_id;
       BumpRevisionLocked();
     }
   });
@@ -592,6 +600,24 @@ void AccountManager::ClearMessages() {
   if (!status_message_.empty() || !error_message_.empty()) {
     status_message_.clear();
     error_message_.clear();
+    status_is_connecting_ = false;
+    connecting_device_id_.clear();
+    BumpRevisionLocked();
+  }
+}
+
+void AccountManager::ClearConnectingStatus(const std::string& device_id) {
+  const std::string norm_id = NormalizeDeviceId(device_id);
+  std::lock_guard lock(mutex_);
+  if (!status_is_connecting_) return;
+  if (!norm_id.empty() && !connecting_device_id_.empty() &&
+      connecting_device_id_ != norm_id) {
+    return;
+  }
+  status_is_connecting_ = false;
+  connecting_device_id_.clear();
+  if (!status_message_.empty()) {
+    status_message_.clear();
     BumpRevisionLocked();
   }
 }
@@ -1168,6 +1194,8 @@ void AccountManager::SetMessages(const std::string& status,
   std::lock_guard lock(mutex_);
   status_message_ = status;
   error_message_ = error;
+  status_is_connecting_ = false;
+  connecting_device_id_.clear();
   BumpRevisionLocked();
 }
 

@@ -1232,6 +1232,7 @@ struct GuiApplication::SlintUi {
   std::unordered_map<std::string, slint::Image> account_hero_images;
   std::unordered_set<std::string> pending_account_watch_ids;
   std::unordered_set<std::string> pending_account_file_browser_ids;
+  std::string account_connecting_device_id;
   std::string connection_dialog_remote_id;
   bool connection_password_initialized = false;
   bool connection_dialog_gallery = false;
@@ -5502,9 +5503,48 @@ void GuiApplication::SyncAccountUi() {
     if (auto existing = FindRemoteSession(cred->device_id);
         existing && !existing->closing_ && existing->connection_established_) {
       ShowStreamWindow(existing);
+      ui_->account_connecting_device_id.clear();
+      account_manager_->ClearConnectingStatus(target_id);
     } else {
-      ConnectTo(cred->device_id, cred->access_password.c_str(), false, false,
-                false, false);
+      ui_->account_connecting_device_id = target_id;
+      if (ConnectTo(cred->device_id, cred->access_password.c_str(), false,
+                    false, false, false) != 0) {
+        ui_->account_connecting_device_id.clear();
+        account_manager_->ClearConnectingStatus(target_id);
+      }
+    }
+  }
+  if (!ui_->account_connecting_device_id.empty()) {
+    bool still_connecting = false;
+    {
+      std::lock_guard lock(pending_presence_probe_mutex_);
+      still_connecting =
+          pending_presence_probe_ &&
+          CompactPeerId(pending_presence_remote_id_) ==
+              ui_->account_connecting_device_id;
+    }
+    if (!still_connecting) {
+      for (const auto& [pending_id, _] : pending_reconnects_) {
+        if (CompactPeerId(pending_id) == ui_->account_connecting_device_id) {
+          still_connecting = true;
+          break;
+        }
+      }
+    }
+    if (!still_connecting) {
+      const auto session = FindRemoteSession(ui_->account_connecting_device_id);
+      if (session && !session->closing_ && !session->connection_established_) {
+        const auto status = session->connection_status_.load();
+        still_connecting =
+            status == MiniRtcConnectionStatus::MiniRtcConnectionConnecting ||
+            status == MiniRtcConnectionStatus::MiniRtcConnectionGathering;
+      }
+    }
+    if (!still_connecting) {
+      const std::string finished_id =
+          std::move(ui_->account_connecting_device_id);
+      ui_->account_connecting_device_id.clear();
+      account_manager_->ClearConnectingStatus(finished_id);
     }
   }
 
@@ -5770,6 +5810,7 @@ void GuiApplication::PurgeAccountLocalTraces() {
     ui_->account_hero_images.clear();
     ui_->pending_account_watch_ids.clear();
     ui_->pending_account_file_browser_ids.clear();
+    ui_->account_connecting_device_id.clear();
     const std::string current_input =
         CompactPeerId(std::string(ui_->main->get_remote_id_input()));
     if (!current_input.empty() && targets.count(current_input)) {

@@ -72,6 +72,7 @@ class AccountManager {
   void RequestDeleteDevice(const std::string& device_id);
   void RequestConnectDevice(const std::string& device_id);
   void ClearMessages();
+  void ClearConnectingStatus(const std::string& device_id = {});
   void NotifySystemWake();
 
   AccountSnapshot Snapshot() const;
@@ -121,6 +122,8 @@ class AccountManager {
   uint64_t revision_ = 1;
   std::string status_message_;
   std::string error_message_;
+  bool status_is_connecting_ = false;
+  std::string connecting_device_id_;
 
   std::string local_device_id_;
   std::string local_hostname_;
