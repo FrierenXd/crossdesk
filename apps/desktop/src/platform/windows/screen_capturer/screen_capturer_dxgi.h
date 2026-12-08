@@ -89,6 +89,7 @@ class ScreenCapturerDxgi : public ScreenCapturer {
 
   Microsoft::WRL::ComPtr<ID3D11Device> d3d_device_;
   Microsoft::WRL::ComPtr<ID3D11DeviceContext> d3d_context_;
+  LUID device_adapter_luid_{};
   Microsoft::WRL::ComPtr<IDXGIOutputDuplication> duplication_;
   bool frame_acquired_ = false;  // Guarded by switch_mutex_ while capturing.
   struct ReadbackSlot {

@@ -46,16 +46,28 @@ class CaptureFramePacer {
       deadline_ = now;
       return;
     }
+    WaitDuration(deadline_ - now, deadline_);
+  }
+
+  void SleepFor(std::chrono::nanoseconds duration) {
+    if (duration <= std::chrono::nanoseconds(0)) return;
+    deadline_ = {};
+    WaitDuration(duration, Clock::now() + duration);
+  }
+
+  void Reset() { deadline_ = {}; }
+
+ private:
+  void WaitDuration(std::chrono::nanoseconds duration,
+                    Clock::time_point until) {
     LARGE_INTEGER due{};
-    const auto ticks = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                           deadline_ - now).count() / 100;
+    const auto ticks = duration.count() / 100;
     due.QuadPart = -(ticks > 0 ? ticks : 1);
     if (timer_ && SetWaitableTimer(timer_, &due, 0, nullptr, nullptr, FALSE) &&
         WaitForSingleObject(timer_, INFINITE) == WAIT_OBJECT_0) return;
-    std::this_thread::sleep_until(deadline_);
+    std::this_thread::sleep_until(until);
   }
 
- private:
   HANDLE timer_ = nullptr;
   Clock::time_point deadline_{};
 };

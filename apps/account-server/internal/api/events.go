@@ -93,17 +93,35 @@ func (h *eventHub) Broadcast(userID int64, sig string, frame []byte, onlyIfChang
 		return
 	}
 	h.sigs[userID] = sig
-	set := h.subs[userID]
-	if len(set) == 0 {
+	targets := h.snapshotTargetsLocked(userID)
+	h.mu.Unlock()
+	h.deliver(targets, frame)
+}
+
+func (h *eventHub) BroadcastRaw(userID int64, frame []byte) {
+	h.mu.Lock()
+	if h.closed {
 		h.mu.Unlock()
 		return
+	}
+	targets := h.snapshotTargetsLocked(userID)
+	h.mu.Unlock()
+	h.deliver(targets, frame)
+}
+
+func (h *eventHub) snapshotTargetsLocked(userID int64) []chan []byte {
+	set := h.subs[userID]
+	if len(set) == 0 {
+		return nil
 	}
 	targets := make([]chan []byte, 0, len(set))
 	for ch := range set {
 		targets = append(targets, ch)
 	}
-	h.mu.Unlock()
+	return targets
+}
 
+func (h *eventHub) deliver(targets []chan []byte, frame []byte) {
 	for _, ch := range targets {
 		select {
 		case ch <- frame:
@@ -164,6 +182,18 @@ func buildDevicesSSEFrame(reason string, devices []store.Device) ([]byte, error)
 	return []byte("event: devices\ndata: " + string(payload) + "\n\n"), nil
 }
 
+func buildProfileSSEFrame(reason string, user *store.User) ([]byte, error) {
+	payload, err := json.Marshal(map[string]any{
+		"reason": reason,
+		"user":   user,
+		"ts":     time.Now().Unix(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return []byte("event: profile\ndata: " + string(payload) + "\n\n"), nil
+}
+
 func (s *Server) startExpiryWatcher() {
 	go func() {
 		ticker := time.NewTicker(sseExpiryCheckTick)
@@ -199,6 +229,17 @@ func (s *Server) pushUserDevices(ctx context.Context, userID int64, reason strin
 
 func (s *Server) notifyUserDevices(ctx context.Context, userID int64, reason string) {
 	s.pushUserDevices(ctx, userID, reason, false)
+}
+
+func (s *Server) notifyUserProfile(user *store.User, reason string) {
+	if user == nil || !s.hub.HasSubscribers(user.ID) {
+		return
+	}
+	frame, err := buildProfileSSEFrame(reason, user)
+	if err != nil {
+		return
+	}
+	s.hub.BroadcastRaw(user.ID, frame)
 }
 
 func (s *Server) notifyDeviceOwners(ctx context.Context, deviceID string, fallbackUserID int64, reason string) {

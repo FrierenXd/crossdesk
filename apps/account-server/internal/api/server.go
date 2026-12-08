@@ -625,10 +625,11 @@ func (s *Server) handleAdminListUsers(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Username    string `json:"username"`
-		DisplayName string `json:"display_name"`
-		Password    string `json:"password"`
-		Role        string `json:"role"`
+		Username      string `json:"username"`
+		DisplayName   string `json:"display_name"`
+		Password      string `json:"password"`
+		Role          string `json:"role"`
+		MaxBitrateBps *int   `json:"max_bitrate_bps"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -643,12 +644,20 @@ func (s *Server) handleAdminCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_password", "password must be 6-128 characters")
 		return
 	}
+	maxBitrateBps := store.DefaultUserMaxBitrateBps
+	if req.MaxBitrateBps != nil {
+		if !store.ValidUserMaxBitrateBps(*req.MaxBitrateBps) {
+			writeError(w, http.StatusBadRequest, "invalid_max_bitrate", "max_bitrate_bps must be between 300000 and 100000000")
+			return
+		}
+		maxBitrateBps = *req.MaxBitrateBps
+	}
 	hash, err := crypto.HashPassword(req.Password)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "hash_error", "failed to hash password")
 		return
 	}
-	user, err := s.store.CreateUser(r.Context(), req.Username, strings.TrimSpace(req.DisplayName), hash, req.Role)
+	user, err := s.store.CreateUserWithMaxBitrate(r.Context(), req.Username, strings.TrimSpace(req.DisplayName), hash, req.Role, maxBitrateBps)
 	if errors.Is(err, store.ErrConflict) {
 		writeError(w, http.StatusConflict, "username_exists", "username already exists")
 		return
@@ -668,10 +677,11 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		DisplayName *string `json:"display_name"`
-		Role        *string `json:"role"`
-		Disabled    *bool   `json:"disabled"`
-		Password    *string `json:"password"`
+		DisplayName   *string `json:"display_name"`
+		Role          *string `json:"role"`
+		Disabled      *bool   `json:"disabled"`
+		Password      *string `json:"password"`
+		MaxBitrateBps *int    `json:"max_bitrate_bps"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -679,6 +689,10 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if targetID == actor.ID && req.Disabled != nil && *req.Disabled {
 		writeError(w, http.StatusBadRequest, "cannot_disable_self", "cannot disable your own admin account")
+		return
+	}
+	if req.MaxBitrateBps != nil && !store.ValidUserMaxBitrateBps(*req.MaxBitrateBps) {
+		writeError(w, http.StatusBadRequest, "invalid_max_bitrate", "max_bitrate_bps must be between 300000 and 100000000")
 		return
 	}
 	var hashPtr *string
@@ -694,7 +708,7 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		}
 		hashPtr = &hash
 	}
-	user, err := s.store.UpdateUserAdmin(r.Context(), targetID, req.DisplayName, req.Role, req.Disabled, hashPtr)
+	user, err := s.store.UpdateUserAdmin(r.Context(), targetID, req.DisplayName, req.Role, req.Disabled, hashPtr, req.MaxBitrateBps)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "not_found", "user not found")
 		return
@@ -705,6 +719,9 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if user.Disabled && s.gateway != nil {
 		s.gateway.DisconnectUser(user.ID)
+	}
+	if !user.Disabled {
+		s.notifyUserProfile(user, "admin_update")
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"user": user})
 }

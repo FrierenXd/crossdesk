@@ -1125,8 +1125,11 @@ bool MacMetalVideoRenderer::Attach(void* opaque_slint_view,
     // Two drawables keep one frame in the compositor while the next renders.
     // The default of three lets a slow GPU frame sit an extra display interval
     // before it reaches the screen, which is pure added latency for live video.
+    // Disable AppKit/Metal display-sync waits so newly decoded frames submit
+    // immediately without stalling the main thread on the next VSync; macOS
+    // WindowServer still composites tear-free and keeps the newest frame.
     impl_->metal_layer.maximumDrawableCount = 2;
-    impl_->metal_layer.displaySyncEnabled = YES;
+    impl_->metal_layer.displaySyncEnabled = NO;
 
     [requested_view.superview addSubview:impl_->video_view
                                positioned:NSWindowBelow

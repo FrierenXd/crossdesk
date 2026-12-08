@@ -1,5 +1,7 @@
 #include <display_stream_id.h>
 
+#include <algorithm>
+
 #include "rd_log.h"
 #include "runtime/gui_runtime.h"
 #if defined(__linux__) && !defined(__OHOS__)
@@ -46,8 +48,13 @@ void GuiRuntime::InitializeLan() {
     const auto codec = config_center_->GetPreferredVideoCodec();
     params.enable_srtp = true;
     params.turn_mode = MiniRtcTurnMode::MiniRtcTurnDisabled;
-    params.direct_start_bitrate_bps = config_center_->GetDirectStartBitrateBps();
-    params.relay_start_bitrate_bps = config_center_->GetRelayStartBitrateBps();
+    const int user_max_bitrate_bps = EffectiveUserMaxBitrateBps();
+    params.direct_start_bitrate_bps = account::ClampStartBitrateBps(
+        (std::max)(config_center_->GetDirectStartBitrateBps(),
+                   account::kDefaultUserMaxBitrateBps),
+        user_max_bitrate_bps);
+    params.relay_start_bitrate_bps = account::ClampStartBitrateBps(
+        config_center_->GetRelayStartBitrateBps(), user_max_bitrate_bps);
     params.disable_receiver_padding_probing =
         config_center_->IsReceiverPaddingProbingDisabled();
     params.desktop_encoding_mode = config_center_->GetDesktopEncodingMode();

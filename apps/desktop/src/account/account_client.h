@@ -19,6 +19,7 @@ class AccountClient {
  public:
   using SseCancelRegistrar = std::function<void(std::function<void()>)>;
   using SseDevicesCallback = std::function<void(std::vector<DeviceRecord>)>;
+  using SseProfileCallback = std::function<void(UserInfo)>;
   using SseConnectedCallback = std::function<void()>;
 
   static ApiResult<AuthTokenPair> Login(const std::string& api_base,
@@ -98,7 +99,8 @@ class AccountClient {
       const std::string& api_base, const std::string& access_token,
       const SseConnectedCallback& on_connected,
       const SseDevicesCallback& on_devices,
-      const SseCancelRegistrar& register_cancel);
+      const SseCancelRegistrar& register_cancel,
+      const SseProfileCallback& on_profile = {});
 };
 
 }  // namespace crossdesk::account

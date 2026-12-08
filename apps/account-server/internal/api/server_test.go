@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -582,5 +583,196 @@ func TestReleaseDownloadAccelerationProxy(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/downloads/v1.7.8-32/evil.sh", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("expected 404 for disallowed filename, got %d", rec.Code)
+	}
+}
+
+func TestUserMaxBitrateAdminAndSSE(t *testing.T) {
+	srv, _ := newTestEnv(t)
+	t.Cleanup(srv.Close)
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	h := srv.Handler()
+
+	// 1. Admin login returns default 20 Mbps max_bitrate_bps.
+	rec := doJSON(t, h, "POST", "/api/v1/auth/login", "", map[string]any{
+		"username": "admin",
+		"password": "admin123456",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin login failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var adminAuth struct {
+		AccessToken string     `json:"access_token"`
+		User        store.User `json:"user"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &adminAuth); err != nil {
+		t.Fatalf("decode admin login: %v", err)
+	}
+	if adminAuth.User.MaxBitrateBps != store.DefaultUserMaxBitrateBps {
+		t.Fatalf("expected default max_bitrate_bps=%d, got %d", store.DefaultUserMaxBitrateBps, adminAuth.User.MaxBitrateBps)
+	}
+
+	// 2. Reject invalid max_bitrate_bps on create.
+	rec = doJSON(t, h, "POST", "/api/v1/admin/users", adminAuth.AccessToken, map[string]any{
+		"username":        "badcap",
+		"password":        "password123",
+		"max_bitrate_bps": 100000,
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for too-low max_bitrate_bps, got %d: %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, h, "POST", "/api/v1/admin/users", adminAuth.AccessToken, map[string]any{
+		"username":        "badcap2",
+		"password":        "password123",
+		"max_bitrate_bps": 200000000,
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for too-high max_bitrate_bps, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	// 3. Create member with custom 12 Mbps max bitrate.
+	rec = doJSON(t, h, "POST", "/api/v1/admin/users", adminAuth.AccessToken, map[string]any{
+		"username":        "bob",
+		"display_name":    "Bob",
+		"password":        "password123",
+		"role":            "user",
+		"max_bitrate_bps": 12000000,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create bob failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		User store.User `json:"user"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode created user: %v", err)
+	}
+	if created.User.MaxBitrateBps != 12000000 {
+		t.Fatalf("expected created max_bitrate_bps=12000000, got %d", created.User.MaxBitrateBps)
+	}
+
+	// 4. Bob logs in and opens SSE /api/v1/events stream.
+	rec = doJSON(t, h, "POST", "/api/v1/auth/login", "", map[string]any{
+		"username": "bob",
+		"password": "password123",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("bob login failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var bobAuth struct {
+		AccessToken string     `json:"access_token"`
+		User        store.User `json:"user"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &bobAuth); err != nil {
+		t.Fatalf("decode bob login: %v", err)
+	}
+	if bobAuth.User.MaxBitrateBps != 12000000 {
+		t.Fatalf("expected bob login max_bitrate_bps=12000000, got %d", bobAuth.User.MaxBitrateBps)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	sseReq, err := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/api/v1/events", nil)
+	if err != nil {
+		t.Fatalf("new sse request: %v", err)
+	}
+	sseReq.Header.Set("Authorization", "Bearer "+bobAuth.AccessToken)
+	sseResp, err := http.DefaultClient.Do(sseReq)
+	if err != nil {
+		t.Fatalf("open sse: %v", err)
+	}
+	defer sseResp.Body.Close()
+	if sseResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 for sse, got %d", sseResp.StatusCode)
+	}
+
+	reader := bufio.NewReader(sseResp.Body)
+	readEvent := func() (string, string) {
+		var ev, data string
+		for {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				t.Fatalf("read sse line: %v", err)
+			}
+			line = strings.TrimRight(line, "\r\n")
+			if line == "" {
+				if ev != "" || data != "" {
+					return ev, data
+				}
+				continue
+			}
+			if strings.HasPrefix(line, "event:") {
+				ev = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
+			} else if strings.HasPrefix(line, "data:") {
+				data = strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+			}
+		}
+	}
+
+	// Consume initial devices snapshot.
+	if ev, _ := readEvent(); ev != "devices" {
+		t.Fatalf("expected initial devices event, got %q", ev)
+	}
+
+	// 5. Admin updates Bob's max bitrate to 50 Mbps -> SSE pushes profile event immediately.
+	rec = doJSON(t, h, "PATCH", "/api/v1/admin/users/"+strconv.FormatInt(created.User.ID, 10), adminAuth.AccessToken, map[string]any{
+		"max_bitrate_bps": 50000000,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update bob bitrate failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	ev, data := readEvent()
+	if ev != "profile" {
+		t.Fatalf("expected profile SSE event, got %q (%s)", ev, data)
+	}
+	var profileEvent struct {
+		Reason string     `json:"reason"`
+		User   store.User `json:"user"`
+	}
+	if err := json.Unmarshal([]byte(data), &profileEvent); err != nil {
+		t.Fatalf("decode profile sse event: %v", err)
+	}
+	if profileEvent.User.MaxBitrateBps != 50000000 {
+		t.Fatalf("expected SSE user max_bitrate_bps=50000000, got %d", profileEvent.User.MaxBitrateBps)
+	}
+
+	// 6. /auth/me reflects updated 50 Mbps.
+	rec = doJSON(t, h, "GET", "/api/v1/auth/me", bobAuth.AccessToken, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("bob /me failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var meResp struct {
+		User store.User `json:"user"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &meResp); err != nil {
+		t.Fatalf("decode /me: %v", err)
+	}
+	if meResp.User.MaxBitrateBps != 50000000 {
+		t.Fatalf("expected /me max_bitrate_bps=50000000, got %d", meResp.User.MaxBitrateBps)
+	}
+
+	// 7. Admin user list includes max_bitrate_bps.
+	rec = doJSON(t, h, "GET", "/api/v1/admin/users", adminAuth.AccessToken, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin list users failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var listResp struct {
+		Users []store.User `json:"users"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &listResp); err != nil {
+		t.Fatalf("decode list users: %v", err)
+	}
+	foundBob := false
+	for _, u := range listResp.Users {
+		if u.Username == "bob" {
+			foundBob = true
+			if u.MaxBitrateBps != 50000000 {
+				t.Fatalf("expected listed bob max_bitrate_bps=50000000, got %d", u.MaxBitrateBps)
+			}
+		}
+	}
+	if !foundBob {
+		t.Fatalf("bob missing from admin user list")
 	}
 }

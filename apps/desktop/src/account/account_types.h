@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "user_bitrate_policy.h"
+
 namespace crossdesk::account {
 
 inline constexpr const char* kDefaultAccountApiBase =
@@ -15,6 +17,7 @@ struct UserInfo {
   std::string username;
   std::string display_name;
   std::string role;
+  int max_bitrate_bps = kDefaultUserMaxBitrateBps;
 };
 
 struct DeviceRecord {

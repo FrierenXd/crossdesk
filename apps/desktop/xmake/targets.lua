@@ -202,6 +202,18 @@ function setup_targets()
         add_includedirs("apps/desktop/src/gui", "libs/wire/include")
         add_files("apps/desktop/tests/cursor_responsiveness_test.cpp")
 
+    target("capture_poll_policy_test")
+        set_kind("binary")
+        set_default(false)
+        add_includedirs("apps/desktop/src/platform/windows/screen_capturer")
+        add_files("apps/desktop/tests/capture_poll_policy_test.cpp")
+
+    target("user_bitrate_policy_test")
+        set_kind("binary")
+        set_default(false)
+        add_includedirs("apps/desktop/src/account")
+        add_files("apps/desktop/tests/user_bitrate_policy_test.cpp")
+
     target("single_instance")
         set_kind("object")
         add_includedirs("apps/desktop/src", {public = true})

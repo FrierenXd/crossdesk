@@ -448,8 +448,11 @@ int GuiRuntime::CreateConnectionPeer() {
 #endif
   preferred_video_codec_ = config_center_->GetPreferredVideoCodec();
   params_.turn_mode = static_cast<MiniRtcTurnMode>(config_center_->GetTurnMode());
-  params_.direct_start_bitrate_bps = config_center_->GetDirectStartBitrateBps();
-  params_.relay_start_bitrate_bps = config_center_->GetRelayStartBitrateBps();
+  const int user_max_bitrate_bps = EffectiveUserMaxBitrateBps();
+  params_.direct_start_bitrate_bps = account::ClampStartBitrateBps(
+      config_center_->GetDirectStartBitrateBps(), user_max_bitrate_bps);
+  params_.relay_start_bitrate_bps = account::ClampStartBitrateBps(
+      config_center_->GetRelayStartBitrateBps(), user_max_bitrate_bps);
   params_.disable_receiver_padding_probing =
       config_center_->IsReceiverPaddingProbingDisabled();
   params_.enable_srtp = config_center_->IsEnableSrtp();

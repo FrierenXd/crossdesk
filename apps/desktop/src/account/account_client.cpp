@@ -252,6 +252,8 @@ UserInfo ParseUser(const nlohmann::json& j) {
   u.username = j.value("username", "");
   u.display_name = j.value("display_name", "");
   u.role = j.value("role", "user");
+  u.max_bitrate_bps = NormalizeUserMaxBitrateBps(
+      j.value("max_bitrate_bps", kDefaultUserMaxBitrateBps));
   return u;
 }
 
@@ -633,7 +635,8 @@ SseStreamResult AccountClient::StreamDeviceEvents(
     const std::string& api_base, const std::string& access_token,
     const SseConnectedCallback& on_connected,
     const SseDevicesCallback& on_devices,
-    const SseCancelRegistrar& register_cancel) {
+    const SseCancelRegistrar& register_cancel,
+    const SseProfileCallback& on_profile) {
   SseStreamResult out;
   const auto parsed = ParseApiBaseUrl(api_base);
   if (!parsed.valid || access_token.empty()) {
@@ -715,6 +718,9 @@ SseStreamResult AccountClient::StreamDeviceEvents(
                 rows.push_back(ParseDevice(item));
               }
               if (on_devices) on_devices(std::move(rows));
+            } else if (j.is_object() && j.contains("user") &&
+                       j["user"].is_object()) {
+              if (on_profile) on_profile(ParseUser(j["user"]));
             }
           } catch (const std::exception& e) {
             LOG_WARN("SSE devices payload parse failed: {}", e.what());

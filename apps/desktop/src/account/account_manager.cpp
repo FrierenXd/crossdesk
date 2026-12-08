@@ -786,7 +786,8 @@ void AccountManager::SyncProfileOnWorker() {
   }
   if (!res.value.user.username.empty() &&
       (session_.user.display_name != res.value.user.display_name ||
-       session_.user.role != res.value.user.role)) {
+       session_.user.role != res.value.user.role ||
+       session_.user.max_bitrate_bps != res.value.user.max_bitrate_bps)) {
     session_.user = res.value.user;
     changed = true;
   }
@@ -794,6 +795,26 @@ void AccountManager::SyncProfileOnWorker() {
     if (store_) store_->Save(session_);
     BumpRevisionLocked();
   }
+}
+
+void AccountManager::ApplyUserProfileSnapshot(UserInfo next_user) {
+  std::lock_guard lock(mutex_);
+  if (!session_.LoggedIn()) return;
+  if (next_user.username.empty()) return;
+  if (session_.user.id > 0 && next_user.id > 0 &&
+      session_.user.id != next_user.id) {
+    return;
+  }
+  next_user.max_bitrate_bps =
+      NormalizeUserMaxBitrateBps(next_user.max_bitrate_bps);
+  if (session_.user.display_name == next_user.display_name &&
+      session_.user.role == next_user.role &&
+      session_.user.max_bitrate_bps == next_user.max_bitrate_bps) {
+    return;
+  }
+  session_.user = std::move(next_user);
+  if (store_) store_->Save(session_);
+  BumpRevisionLocked();
 }
 
 void AccountManager::NotifySseSessionChangedLocked() {
@@ -855,6 +876,10 @@ void AccountManager::SseLoop() {
           backoff_sec = 1;
           std::lock_guard lock(mutex_);
           sse_connected_ = true;
+          if (running_ && session_.LoggedIn()) {
+            tasks_.push_back(WorkerTask{[this] { SyncProfileOnWorker(); }, false});
+            cv_.notify_one();
+          }
         },
         [this](std::vector<DeviceRecord> next_devices) {
           ApplyDevicesSnapshot(std::move(next_devices), true);
@@ -874,6 +899,9 @@ void AccountManager::SseLoop() {
           } else {
             sse_cancel_fn_ = std::move(cancel_fn);
           }
+        },
+        [this](UserInfo next_user) {
+          ApplyUserProfileSnapshot(std::move(next_user));
         });
 
     {

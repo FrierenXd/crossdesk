@@ -1,6 +1,7 @@
 #include "d3d11_opengl_video.h"
 
 #include <d3d11.h>
+#include <dxgi.h>
 #include <wrl/client.h>
 #include <GL/gl.h>
 #include <GL/glext.h>
@@ -60,6 +61,10 @@ struct D3D11OpenGlVideo::Impl {
         !unlock)
       return false;
     device = source_device;
+    ComPtr<IDXGIDevice1> dxgi_device;
+    if (SUCCEEDED(device.As(&dxgi_device))) {
+      dxgi_device->SetMaximumFrameLatency(1);
+    }
     // Open fails cleanly when WGL and the decoder use incompatible adapters.
     interop = open(device.Get());
     if (!interop) return false;
@@ -74,9 +79,15 @@ struct D3D11OpenGlVideo::Impl {
     content.InputHeight = source_height = sh;
     content.OutputWidth = width = w;
     content.OutputHeight = height = h;
-    content.InputFrameRate = content.OutputFrameRate = {60, 1};
-    content.Usage = D3D11_VIDEO_USAGE_PLAYBACK_NORMAL;
-    if (FAILED(video->CreateVideoProcessorEnumerator(&content, &enumerator)) ||
+    content.InputFrameRate = content.OutputFrameRate = {144, 1};
+    content.Usage = D3D11_VIDEO_USAGE_OPTIMAL_SPEED;
+    HRESULT enum_hr =
+        video->CreateVideoProcessorEnumerator(&content, &enumerator);
+    if (FAILED(enum_hr)) {
+      content.Usage = D3D11_VIDEO_USAGE_PLAYBACK_NORMAL;
+      enum_hr = video->CreateVideoProcessorEnumerator(&content, &enumerator);
+    }
+    if (FAILED(enum_hr) ||
         FAILED(video->CreateVideoProcessor(enumerator.Get(), 0, &processor)))
       return false;
     D3D11_TEXTURE2D_DESC desc{};

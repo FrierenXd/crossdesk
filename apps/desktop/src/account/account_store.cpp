@@ -51,6 +51,8 @@ SessionData AccountStore::Load() const {
       data.user.username = u.value("username", "");
       data.user.display_name = u.value("display_name", "");
       data.user.role = u.value("role", "");
+      data.user.max_bitrate_bps = NormalizeUserMaxBitrateBps(
+          u.value("max_bitrate_bps", kDefaultUserMaxBitrateBps));
     }
   } catch (const std::exception& e) {
     LOG_WARN("Failed to parse account session file: {}", e.what());
@@ -78,6 +80,8 @@ bool AccountStore::Save(const SessionData& session) const {
            {"username", session.user.username},
            {"display_name", session.user.display_name},
            {"role", session.user.role},
+           {"max_bitrate_bps",
+            NormalizeUserMaxBitrateBps(session.user.max_bitrate_bps)},
        }},
   };
 

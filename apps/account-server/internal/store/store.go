@@ -22,18 +22,42 @@ var (
 	ErrInvalidInvite    = errors.New("invalid invite code")
 )
 
+const (
+	DefaultUserMaxBitrateBps = 20_000_000
+	MinUserMaxBitrateBps     = 300_000
+	MaxUserMaxBitrateBps     = 100_000_000
+)
+
+func NormalizeUserMaxBitrateBps(v int) int {
+	if v <= 0 {
+		return DefaultUserMaxBitrateBps
+	}
+	if v < MinUserMaxBitrateBps {
+		return MinUserMaxBitrateBps
+	}
+	if v > MaxUserMaxBitrateBps {
+		return MaxUserMaxBitrateBps
+	}
+	return v
+}
+
+func ValidUserMaxBitrateBps(v int) bool {
+	return v >= MinUserMaxBitrateBps && v <= MaxUserMaxBitrateBps
+}
+
 type User struct {
-	ID           int64  `json:"id"`
-	Username     string `json:"username"`
-	DisplayName  string `json:"display_name"`
-	PasswordHash string `json:"-"`
-	RelayToken   string `json:"-"`
-	Role         string `json:"role"`
-	Disabled     bool   `json:"disabled"`
-	DeviceCount  int    `json:"device_count,omitempty"`
-	CreatedAt    int64  `json:"created_at"`
-	UpdatedAt    int64  `json:"updated_at"`
-	LastLoginAt  int64  `json:"last_login_at"`
+	ID            int64  `json:"id"`
+	Username      string `json:"username"`
+	DisplayName   string `json:"display_name"`
+	PasswordHash  string `json:"-"`
+	RelayToken    string `json:"-"`
+	Role          string `json:"role"`
+	Disabled      bool   `json:"disabled"`
+	MaxBitrateBps int    `json:"max_bitrate_bps"`
+	DeviceCount   int    `json:"device_count,omitempty"`
+	CreatedAt     int64  `json:"created_at"`
+	UpdatedAt     int64  `json:"updated_at"`
+	LastLoginAt   int64  `json:"last_login_at"`
 }
 
 type InviteCode struct {
@@ -125,6 +149,7 @@ CREATE TABLE IF NOT EXISTS users (
 	password_hash TEXT NOT NULL,
 	role TEXT NOT NULL DEFAULT 'user',
 	disabled INTEGER NOT NULL DEFAULT 0,
+	max_bitrate_bps INTEGER NOT NULL DEFAULT 20000000,
 	created_at INTEGER NOT NULL,
 	updated_at INTEGER NOT NULL,
 	last_login_at INTEGER NOT NULL DEFAULT 0
@@ -209,6 +234,7 @@ CREATE TABLE IF NOT EXISTS relay_nodes (
 		`ALTER TABLE devices ADD COLUMN controlled_by TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE devices ADD COLUMN control_updated_at INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE users ADD COLUMN relay_token TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE users ADD COLUMN max_bitrate_bps INTEGER NOT NULL DEFAULT 20000000`,
 	}
 	for _, stmt := range alterStatements {
 		if _, err := s.db.Exec(stmt); err != nil {
@@ -216,6 +242,9 @@ CREATE TABLE IF NOT EXISTS relay_nodes (
 				return err
 			}
 		}
+	}
+	if _, err := s.db.Exec(`UPDATE users SET max_bitrate_bps = ? WHERE max_bitrate_bps <= 0`, DefaultUserMaxBitrateBps); err != nil {
+		return err
 	}
 	if _, err := s.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_relay_token ON users(relay_token) WHERE relay_token != ''`); err != nil {
 		return err
@@ -268,6 +297,10 @@ func (s *Store) CountUsers(ctx context.Context) (int, error) {
 }
 
 func (s *Store) CreateUser(ctx context.Context, username, displayName, passwordHash, role string) (*User, error) {
+	return s.CreateUserWithMaxBitrate(ctx, username, displayName, passwordHash, role, DefaultUserMaxBitrateBps)
+}
+
+func (s *Store) CreateUserWithMaxBitrate(ctx context.Context, username, displayName, passwordHash, role string, maxBitrateBps int) (*User, error) {
 	now := time.Now().Unix()
 	username = strings.ToLower(strings.TrimSpace(username))
 	if displayName == "" {
@@ -276,14 +309,15 @@ func (s *Store) CreateUser(ctx context.Context, username, displayName, passwordH
 	if role != "admin" {
 		role = "user"
 	}
+	maxBitrateBps = NormalizeUserMaxBitrateBps(maxBitrateBps)
 	relayToken, err := generateRelayToken()
 	if err != nil {
 		return nil, err
 	}
 	res, err := s.db.ExecContext(ctx,
-		`INSERT INTO users (username, display_name, password_hash, relay_token, role, disabled, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
-		username, displayName, passwordHash, relayToken, role, now, now)
+		`INSERT INTO users (username, display_name, password_hash, relay_token, role, disabled, max_bitrate_bps, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+		username, displayName, passwordHash, relayToken, role, maxBitrateBps, now, now)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return nil, ErrConflict
@@ -329,9 +363,9 @@ func (s *Store) RegisterWithInvite(ctx context.Context, username, displayName, p
 		return nil, err
 	}
 	res, err := tx.ExecContext(ctx,
-		`INSERT INTO users (username, display_name, password_hash, relay_token, role, disabled, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
-		username, displayName, passwordHash, relayToken, role, now, now)
+		`INSERT INTO users (username, display_name, password_hash, relay_token, role, disabled, max_bitrate_bps, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+		username, displayName, passwordHash, relayToken, role, DefaultUserMaxBitrateBps, now, now)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return nil, ErrConflict
@@ -354,14 +388,14 @@ func (s *Store) RegisterWithInvite(ctx context.Context, username, displayName, p
 func (s *Store) GetUserByUsername(ctx context.Context, username string) (*User, error) {
 	username = strings.ToLower(strings.TrimSpace(username))
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, username, display_name, password_hash, relay_token, role, disabled, created_at, updated_at, last_login_at
+		`SELECT id, username, display_name, password_hash, relay_token, role, disabled, max_bitrate_bps, created_at, updated_at, last_login_at
 		 FROM users WHERE username = ?`, username)
 	return scanUser(row)
 }
 
 func (s *Store) GetUserByID(ctx context.Context, id int64) (*User, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, username, display_name, password_hash, relay_token, role, disabled, created_at, updated_at, last_login_at
+		`SELECT id, username, display_name, password_hash, relay_token, role, disabled, max_bitrate_bps, created_at, updated_at, last_login_at
 		 FROM users WHERE id = ?`, id)
 	return scanUser(row)
 }
@@ -372,7 +406,7 @@ func (s *Store) GetUserByRelayToken(ctx context.Context, token string) (*User, e
 		return nil, ErrNotFound
 	}
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, username, display_name, password_hash, relay_token, role, disabled, created_at, updated_at, last_login_at
+		`SELECT id, username, display_name, password_hash, relay_token, role, disabled, max_bitrate_bps, created_at, updated_at, last_login_at
 		 FROM users WHERE relay_token = ?`, token)
 	return scanUser(row)
 }
@@ -420,7 +454,7 @@ func (s *Store) SetSetting(ctx context.Context, key, value string) error {
 func scanUser(row *sql.Row) (*User, error) {
 	var u User
 	var disabled int
-	err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, &u.RelayToken, &u.Role, &disabled, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt)
+	err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, &u.RelayToken, &u.Role, &disabled, &u.MaxBitrateBps, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -428,6 +462,7 @@ func scanUser(row *sql.Row) (*User, error) {
 		return nil, err
 	}
 	u.Disabled = disabled != 0
+	u.MaxBitrateBps = NormalizeUserMaxBitrateBps(u.MaxBitrateBps)
 	return &u, nil
 }
 
@@ -444,7 +479,7 @@ func (s *Store) UpdateUserPassword(ctx context.Context, userID int64, passwordHa
 
 func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT u.id, u.username, u.display_name, u.role, u.disabled, u.created_at, u.updated_at, u.last_login_at,
+		SELECT u.id, u.username, u.display_name, u.role, u.disabled, u.max_bitrate_bps, u.created_at, u.updated_at, u.last_login_at,
 		       COUNT(d.id) AS device_count
 		FROM users u
 		LEFT JOIN devices d ON d.owner_user_id = u.id
@@ -458,16 +493,17 @@ func (s *Store) ListUsers(ctx context.Context) ([]User, error) {
 	for rows.Next() {
 		var u User
 		var disabled int
-		if err := rows.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Role, &disabled, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt, &u.DeviceCount); err != nil {
+		if err := rows.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Role, &disabled, &u.MaxBitrateBps, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt, &u.DeviceCount); err != nil {
 			return nil, err
 		}
 		u.Disabled = disabled != 0
+		u.MaxBitrateBps = NormalizeUserMaxBitrateBps(u.MaxBitrateBps)
 		users = append(users, u)
 	}
 	return users, rows.Err()
 }
 
-func (s *Store) UpdateUserAdmin(ctx context.Context, id int64, displayName *string, role *string, disabled *bool, passwordHash *string) (*User, error) {
+func (s *Store) UpdateUserAdmin(ctx context.Context, id int64, displayName *string, role *string, disabled *bool, passwordHash *string, maxBitrateBps *int) (*User, error) {
 	u, err := s.GetUserByID(ctx, id)
 	if err != nil {
 		return nil, err
@@ -484,14 +520,17 @@ func (s *Store) UpdateUserAdmin(ctx context.Context, id int64, displayName *stri
 	if passwordHash != nil {
 		u.PasswordHash = *passwordHash
 	}
+	if maxBitrateBps != nil {
+		u.MaxBitrateBps = NormalizeUserMaxBitrateBps(*maxBitrateBps)
+	}
 	now := time.Now().Unix()
 	disInt := 0
 	if u.Disabled {
 		disInt = 1
 	}
 	_, err = s.db.ExecContext(ctx,
-		`UPDATE users SET display_name = ?, role = ?, disabled = ?, password_hash = ?, updated_at = ? WHERE id = ?`,
-		u.DisplayName, u.Role, disInt, u.PasswordHash, now, id)
+		`UPDATE users SET display_name = ?, role = ?, disabled = ?, password_hash = ?, max_bitrate_bps = ?, updated_at = ? WHERE id = ?`,
+		u.DisplayName, u.Role, disInt, u.PasswordHash, u.MaxBitrateBps, now, id)
 	if err != nil {
 		return nil, err
 	}

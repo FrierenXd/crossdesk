@@ -16,6 +16,7 @@
 #include <string>
 
 #include "desktop_automation.h"
+#include "account/user_bitrate_policy.h"
 #include "features/clipboard/clipboard_controller.h"
 #include "features/devices/session_device_manager.h"
 #include "features/devices/microphone_capture.h"
@@ -98,6 +99,14 @@ class GuiRuntime : protected gui_detail::GuiState {
   std::map<std::string, LanController> lan_controllers_;
   int CreateConnectionPeer();
   void RefreshSignalEndpointParams();
+  int EffectiveUserMaxBitrateBps() const {
+    return effective_max_bitrate_bps_.load(std::memory_order_relaxed);
+  }
+  bool SetEffectiveUserMaxBitrateBps(int max_bitrate_bps) {
+    const int normalized = account::NormalizeUserMaxBitrateBps(max_bitrate_bps);
+    return effective_max_bitrate_bps_.exchange(
+               normalized, std::memory_order_relaxed) != normalized;
+  }
   bool DetachedHostFrontend() const {
 #ifdef _WIN32
     return managed_host_frontend_ && local_host_ && !local_host_->Connected();
@@ -130,6 +139,8 @@ class GuiRuntime : protected gui_detail::GuiState {
   VirtualMicrophone virtual_microphone_;
   std::string incoming_microphone_controller_;
   uint32_t incoming_microphone_request_ = 0;
+  std::atomic<int> effective_max_bitrate_bps_{
+      account::kDefaultUserMaxBitrateBps};
   int RequestSingleDevicePresence(const std::string& remote_id,
                                   const char* password, bool remember_password);
   bool CanRegisterDevice();

@@ -91,6 +91,7 @@ class AccountManager {
   void AbortSseStream();
   void ApplyDevicesSnapshot(std::vector<DeviceRecord> next_devices,
                             bool silent);
+  void ApplyUserProfileSnapshot(UserInfo next_user);
   bool TryRefreshSession(std::unique_lock<std::mutex>& lock);
   void SyncProfileOnWorker();
   void FetchDevicesOnWorker(bool silent = false);

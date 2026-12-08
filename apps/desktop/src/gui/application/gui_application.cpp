@@ -1428,6 +1428,8 @@ int GuiApplication::Run(bool login_launch) {
   }
   {
     const auto initial_account = account_manager_->Snapshot();
+    SetEffectiveUserMaxBitrateBps(account::ResolveEffectiveMaxBitrateBps(
+        initial_account.logged_in, initial_account.user.max_bitrate_bps));
     const std::string initial_relay_token =
         initial_account.logged_in ? initial_account.relay_token : std::string();
     if (config_center_ &&
@@ -5507,6 +5509,25 @@ void GuiApplication::SyncAccountUi() {
   }
 
   const auto snap = account_manager_->Snapshot();
+  const int desired_max_bitrate_bps = account::ResolveEffectiveMaxBitrateBps(
+      snap.logged_in, snap.user.max_bitrate_bps);
+  if (SetEffectiveUserMaxBitrateBps(desired_max_bitrate_bps)) {
+    if (config_center_) {
+      params_.direct_start_bitrate_bps = account::ClampStartBitrateBps(
+          config_center_->GetDirectStartBitrateBps(), desired_max_bitrate_bps);
+      params_.relay_start_bitrate_bps = account::ClampStartBitrateBps(
+          config_center_->GetRelayStartBitrateBps(), desired_max_bitrate_bps);
+    }
+    {
+      std::shared_lock lock(remote_sessions_mutex_);
+      for (const auto& [_, props] : remote_sessions_) {
+        if (props && !props->closing_) {
+          props->preview_needs_sync_ = true;
+        }
+      }
+    }
+    SyncGallery();
+  }
   if (config_center_) {
     const std::string desired_relay_token =
         snap.logged_in ? snap.relay_token : std::string();
@@ -8633,9 +8654,10 @@ void GuiApplication::SyncGallery() {
         }
         if (!preview_ids.count(gallery_id) && !stream_needs_video)
           demand.fps = 0;
+        const int user_max_bitrate_bps = EffectiveUserMaxBitrateBps();
         gallery::PreviewBandwidthDemand bandwidth;
         if (props->preview_bandwidth_supported_) {
-          demand.max_bitrate_bps = 0;
+          demand.max_bitrate_bps = user_max_bitrate_bps;
           if (props->wall_managed_ && demand.fps > 0) {
             bandwidth = {
                 gallery::PreviewBandwidthDemand::Estimate(
@@ -8649,13 +8671,18 @@ void GuiApplication::SyncGallery() {
       }
     }
   }
+  const int user_max_bitrate_bps = EffectiveUserMaxBitrateBps();
+  const int wall_budget_bps =
+      std::min(wall.stream_settings.bandwidth_mbps * 1'000'000,
+               user_max_bitrate_bps);
   const auto& allocations = ui_->gallery_bandwidth_allocator.Allocate(
-      bandwidth_demands, wall.stream_settings.bandwidth_mbps * 1'000'000);
+      bandwidth_demands, wall_budget_bps);
   for (size_t i = 0; i < pending_previews.size(); ++i) {
     if (bandwidth_demands[i].desired_bps == 0) continue;
     auto& demand = pending_previews[i].demand;
     // Quantize down to avoid resending subscriptions for sub-kbit rounding.
-    const int bitrate = allocations[i] / 1000 * 1000;
+    const int bitrate =
+        account::ApplyGalleryBitrateCap(allocations[i], user_max_bitrate_bps);
     demand.max_bitrate_bps = bitrate;
     if (!bitrate) demand.fps = 0;
   }

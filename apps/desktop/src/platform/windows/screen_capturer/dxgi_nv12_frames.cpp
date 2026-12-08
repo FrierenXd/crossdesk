@@ -146,10 +146,16 @@ bool DxgiNv12Frames::Init(const D3D11_TEXTURE2D_DESC& desc, UINT width,
   content.InputHeight = desc.Height;
   content.OutputWidth = width;
   content.OutputHeight = height;
-  content.InputFrameRate = content.OutputFrameRate = {60, 1};
-  content.Usage = D3D11_VIDEO_USAGE_PLAYBACK_NORMAL;
+  content.InputFrameRate = content.OutputFrameRate = {144, 1};
+  content.Usage = D3D11_VIDEO_USAGE_OPTIMAL_SPEED;
   UINT input = 0, output = 0;
-  if (FAILED(video_->CreateVideoProcessorEnumerator(&content, &enumerator_)) ||
+  HRESULT enum_hr =
+      video_->CreateVideoProcessorEnumerator(&content, &enumerator_);
+  if (FAILED(enum_hr)) {
+    content.Usage = D3D11_VIDEO_USAGE_PLAYBACK_NORMAL;
+    enum_hr = video_->CreateVideoProcessorEnumerator(&content, &enumerator_);
+  }
+  if (FAILED(enum_hr) ||
       FAILED(enumerator_->CheckVideoProcessorFormat(desc.Format, &input)) ||
       !(input & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_INPUT) ||
       FAILED(

@@ -255,6 +255,7 @@ int ScreenCapturerWgc::StartSessions(bool show_cursor) {
     return last_error != 0 ? last_error : -1;
   }
   sampling_thread_ = std::thread([this] {
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
     ScopedWinRtApartment apartment;
     if (!apartment.ready()) {
       OnFrame({}, 0);
@@ -263,7 +264,10 @@ int ScreenCapturerWgc::StartSessions(bool show_cursor) {
     CaptureFramePacer pacer;
     bool repeat_pending = false;
     while (running_) {
-      if (!repeat_pending) WaitForSingleObject(frame_event_.get(), INFINITE);
+      if (!repeat_pending) {
+        pacer.Reset();
+        WaitForSingleObject(frame_event_.get(), INFINITE);
+      }
       if (!running_) break;
       const auto started = CaptureFramePacer::Clock::now();
       const int fps = (std::clamp)(read_rate_ ? read_rate_(rate_context_) : fps_, 1, 1000);

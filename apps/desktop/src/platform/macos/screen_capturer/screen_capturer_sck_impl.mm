@@ -833,6 +833,7 @@ void ScreenCapturerSckImpl::OnShareableContentCreated(SCShareableContent *conten
   config.width = width;
   config.height = height;
   config.captureResolution = SCCaptureResolutionAutomatic;
+  config.queueDepth = 3;
   std::unique_lock<std::mutex> lock(lock_);
   config.minimumFrameInterval = CMTimeMake(1, fps_);
   if (!capture_requested_ || generation != configuration_generation_) return;
@@ -864,7 +865,8 @@ void ScreenCapturerSckImpl::OnShareableContentCreated(SCShareableContent *conten
         applied_configuration_.width == config.width &&
         applied_configuration_.height == config.height &&
         applied_configuration_.showsCursor == config.showsCursor &&
-        applied_configuration_.pixelFormat == config.pixelFormat;
+        applied_configuration_.pixelFormat == config.pixelFormat &&
+        applied_configuration_.queueDepth == config.queueDepth;
     if (!same_image_config || applied_filter_revision_ != revision) idle_image_ = nil;
     const bool same_config = same_image_config &&
         CMTimeCompare(applied_configuration_.minimumFrameInterval, config.minimumFrameInterval) == 0;
@@ -879,10 +881,10 @@ void ScreenCapturerSckImpl::OnShareableContentCreated(SCShareableContent *conten
   } else {
     stream_ = [[SCStream alloc] initWithFilter:filter configuration:config delegate:helper_];
 
-    // TODO: crbug.com/327458809 - Choose an appropriate sampleHandlerQueue for
-    // best performance.
     NSError *add_stream_output_error = nil;
-    dispatch_queue_t queue = dispatch_queue_create("ScreenCaptureKit.Queue", DISPATCH_QUEUE_SERIAL);
+    dispatch_queue_attr_t queue_attr = dispatch_queue_attr_make_with_qos_class(
+        DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0);
+    dispatch_queue_t queue = dispatch_queue_create("ScreenCaptureKit.Queue", queue_attr);
     bool add_stream_output_result = [stream_ addStreamOutput:helper_
                                                         type:SCStreamOutputTypeScreen
                                           sampleHandlerQueue:queue

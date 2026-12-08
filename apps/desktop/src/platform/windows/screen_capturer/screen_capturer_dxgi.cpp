@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "capture_frame_pacer.h"
+#include "capture_poll_policy.h"
 #include "captured_nv12_frame.h"
 #include "captured_cursor_state.h"
 #include "cursor_frame_compositor.h"
@@ -100,6 +101,7 @@ int ScreenCapturerDxgi::Destroy() {
   display_slots_.Reset();
   d3d_context_.Reset();
   d3d_device_.Reset();
+  device_adapter_luid_ = {};
   if (nv12_frame_) {
     delete[] nv12_frame_;
     nv12_frame_ = nullptr;
@@ -287,33 +289,60 @@ bool ScreenCapturerDxgi::CreateDuplicationForMonitor(int monitor_index) {
     return false;
   }
 
-  UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+  DXGI_ADAPTER_DESC adapter_desc{};
+  output_adapter->GetDesc(&adapter_desc);
+
+  const auto create_device = [&]() -> bool {
+    UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
 #ifdef _DEBUG
-  flags |= D3D11_CREATE_DEVICE_DEBUG;
+    flags |= D3D11_CREATE_DEVICE_DEBUG;
 #endif
-  D3D_FEATURE_LEVEL feature_levels[] = {
-      D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1,
-      D3D_FEATURE_LEVEL_10_0};
-  D3D_FEATURE_LEVEL out_level{};
-  Microsoft::WRL::ComPtr<ID3D11Device> output_device;
-  Microsoft::WRL::ComPtr<ID3D11DeviceContext> output_context;
-  hr = D3D11CreateDevice(
-      output_adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, flags,
-      feature_levels, ARRAYSIZE(feature_levels), D3D11_SDK_VERSION,
-      output_device.GetAddressOf(), &out_level, output_context.GetAddressOf());
-  if (FAILED(hr)) {
-    LOG_ERROR("DXGI: create D3D device for output adapter {} failed, hr={}",
-              monitor_index, (int)hr);
-    return false;
-  }
-  d3d_context_ = std::move(output_context);
-  d3d_device_ = std::move(output_device);
+    D3D_FEATURE_LEVEL feature_levels[] = {
+        D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1,
+        D3D_FEATURE_LEVEL_10_0};
+    D3D_FEATURE_LEVEL out_level{};
+    Microsoft::WRL::ComPtr<ID3D11Device> output_device;
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> output_context;
+    hr = D3D11CreateDevice(
+        output_adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, flags,
+        feature_levels, ARRAYSIZE(feature_levels), D3D11_SDK_VERSION,
+        output_device.GetAddressOf(), &out_level,
+        output_context.GetAddressOf());
+    if (FAILED(hr)) {
+      LOG_ERROR("DXGI: create D3D device for output adapter {} failed, hr={}",
+                monitor_index, (int)hr);
+      return false;
+    }
+    Microsoft::WRL::ComPtr<IDXGIDevice1> dxgi_device;
+    if (SUCCEEDED(output_device.As(&dxgi_device))) {
+      dxgi_device->SetMaximumFrameLatency(1);
+    }
+    d3d_context_ = std::move(output_context);
+    d3d_device_ = std::move(output_device);
+    device_adapter_luid_ = adapter_desc.AdapterLuid;
+    return true;
+  };
+
+  const bool reused_device =
+      d3d_device_ && d3d_context_ &&
+      d3d_device_->GetDeviceRemovedReason() == S_OK &&
+      device_adapter_luid_.LowPart == adapter_desc.AdapterLuid.LowPart &&
+      device_adapter_luid_.HighPart == adapter_desc.AdapterLuid.HighPart;
+  if (!reused_device && !create_device()) return false;
 
   auto* output = outputs_[monitor_index].Get();
   hdr_white_scale_ = ReadHdrWhiteScale(output);
   duplication_.Reset();
   hr = DuplicateDesktopOutput(output, d3d_device_.Get(), hdr_white_scale_ > 0,
                                duplication_.GetAddressOf());
+  if (FAILED(hr) && reused_device) {
+    d3d_context_.Reset();
+    d3d_device_.Reset();
+    device_adapter_luid_ = {};
+    if (!create_device()) return false;
+    hr = DuplicateDesktopOutput(output, d3d_device_.Get(), hdr_white_scale_ > 0,
+                                duplication_.GetAddressOf());
+  }
   if (FAILED(hr)) {
     hdr_fallback_required_ = hdr_white_scale_ > 0;
     LOG_ERROR("DXGI: DuplicateOutput failed, hr={}", (int)hr);
@@ -329,8 +358,6 @@ bool ScreenCapturerDxgi::CreateDuplicationForMonitor(int monitor_index) {
              monitor_index, static_cast<int>(desc.ModeDesc.Format),
              hdr_white_scale_ * 80.0f);
   }
-  DXGI_ADAPTER_DESC adapter_desc{};
-  output_adapter->GetDesc(&adapter_desc);
   if (rotation_ == DXGI_MODE_ROTATION_IDENTITY || rotation_ == DXGI_MODE_ROTATION_UNSPECIFIED) {
     if (adapter_desc.VendorId == 0x8086) {
       auto demand = Microsoft::WRL::Make<IntelCaptureDemand>();
@@ -493,10 +520,11 @@ HRESULT ScreenCapturerDxgi::ConvertFrame(ID3D11Texture2D* staging, int frame_mon
 }
 
 void ScreenCapturerDxgi::CaptureLoop() {
+  SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
   ScopedWindowsPhysicalCoordinates physical_coordinates;
   CursorFrameCompositor cursor_compositor;
   CaptureFramePacer pacer;
-  CaptureFramePacer::Clock::time_point last_sample{};
+  CapturePollPolicy poll_policy;
   int sample_fps = 0;
   bool cached_frame_valid = false;
   bool cached_cursor_embedded = false;
@@ -534,7 +562,8 @@ void ScreenCapturerDxgi::CaptureLoop() {
       cached_gpu.Reset();
       cached_cpu.reset();
       cached_frame_valid = false;
-      last_sample = {};
+      poll_policy.Reset();
+      pacer.Reset();
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
       continue;
     }
@@ -545,10 +574,15 @@ void ScreenCapturerDxgi::CaptureLoop() {
       sample_fps = fps;
       LOG_INFO("DXGI: sampling desktop at {} fps", fps);
     }
-    // Leave desktop updates pending in DXGI until we can use them. Dropping
-    // an acquired present here could lose the final update after scrolling.
-    if (last_sample != CaptureFramePacer::Clock::time_point{})
-      pacer.Wait(last_sample, fps);
+    // Pace active presents to the target frame rate, while using 1-2 ms
+    // high-resolution polling during idle windows so new desktop updates are
+    // picked up immediately without holding DXGI's device lock across waits.
+    const auto wait = poll_policy.NextWait(CapturePollPolicy::Clock::now());
+    if (wait.mode == CapturePollPolicy::WaitMode::pace_frame) {
+      pacer.Wait(poll_policy.LastPresentedAt(), fps);
+    } else if (wait.mode == CapturePollPolicy::WaitMode::poll_idle) {
+      pacer.SleepFor(wait.idle_sleep);
+    }
 
     // Duplication/staging textures belong to one monitor. Do not release or
     // replace them in SwitchTo while AcquireNextFrame/Map is using them.
@@ -737,22 +771,30 @@ void ScreenCapturerDxgi::CaptureLoop() {
       }
       pending_readbacks_ = 0;
       cached_frame_valid = false;
+      const auto remap_started = CapturePollPolicy::Clock::now();
       submit_desktop(hdr_tone_mapper_->Output(), read_cursor(hdr_cursor_embedded));
+      poll_policy.NoteFramePresented(remap_started);
       continue;
     }
-    last_sample = CaptureFramePacer::Clock::now();
+    const auto sample_started = CapturePollPolicy::Clock::now();
     HRESULT hr = duplication_->AcquireNextFrame(
         0, &frame_info, desktop_resource.GetAddressOf());
     if (hr == DXGI_ERROR_WAIT_TIMEOUT) {
       // DXGI explicitly reports an unchanged desktop. Re-emit only a frame
       // successfully acquired for this monitor to keep delivering static frames.
       deliver_cached(false);
+      const bool still_pending_readback =
+          capture_lock.owns_lock() && pending_readbacks_ > 0;
+      poll_policy.NoteIdlePoll(CapturePollPolicy::Clock::now(),
+                               still_pending_readback);
       continue;
     }
     // Never replay a cached image after an acquisition/conversion failure or
     // a backend rebuild. Display recovery retains the session privacy state.
     if (FAILED(hr)) {
       cached_frame_valid = false;
+      poll_policy.Reset();
+      pacer.Reset();
       LOG_ERROR("DXGI: AcquireNextFrame failed, hr={}", (int)hr);
       ReleaseDuplication();
       // A single ACCESS_LOST (mode switch, fullscreen toggle, UAC return) is
@@ -781,10 +823,16 @@ void ScreenCapturerDxgi::CaptureLoop() {
     if (frame_info.LastPresentTime.QuadPart == 0) {
       if (FAILED(ReleaseAcquiredFrame())) {
         cached_frame_valid = false;
+        poll_policy.Reset();
+        pacer.Reset();
         ReleaseDuplication();
         next_topology_check = std::chrono::steady_clock::now();
       } else {
         deliver_cached(frame_info.PointerShapeBufferSize != 0);
+        const bool still_pending_readback =
+            capture_lock.owns_lock() && pending_readbacks_ > 0;
+        poll_policy.NoteIdlePoll(CapturePollPolicy::Clock::now(),
+                                 still_pending_readback);
       }
       continue;
     }
@@ -809,6 +857,7 @@ void ScreenCapturerDxgi::CaptureLoop() {
     const auto cursor = read_cursor();
     hdr_cursor_embedded = cursor.already_embedded;
     submit_desktop(sdr_texture, cursor);
+    poll_policy.NoteFramePresented(sample_started);
   }
 }
 
