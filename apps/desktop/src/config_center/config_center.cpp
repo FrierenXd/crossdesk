@@ -202,6 +202,9 @@ int ConfigCenter::Load(LoadMode mode) {
   relay_start_bitrate_bps_ = ReadStartingBitrate(
       *ini_, section_, "relay_start_bitrate_bps", kDefaultRelayStartBitrateBps,
       &ini_->invalid_start_bitrates);
+  if (relay_start_bitrate_bps_ == 3'000'000) {
+    relay_start_bitrate_bps_ = kDefaultRelayStartBitrateBps;
+  }
   disable_receiver_padding_probing_ = ini_->GetBoolValue(
       section_, "disable_receiver_padding_probing",
       kDefaultDisableReceiverPaddingProbing);
@@ -466,8 +469,11 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
       section_, "video_encode_format", static_cast<long>(video_encode_format_)));
   const int direct_bps = ReadStartingBitrate(
       host, section_, "direct_start_bitrate_bps", kDefaultDirectStartBitrateBps);
-  const int relay_bps = ReadStartingBitrate(
+  int relay_bps = ReadStartingBitrate(
       host, section_, "relay_start_bitrate_bps", kDefaultRelayStartBitrateBps);
+  if (relay_bps == 3'000'000) {
+    relay_bps = kDefaultRelayStartBitrateBps;
+  }
   const bool disable_receiver_padding_probing = host.GetBoolValue(
       section_, "disable_receiver_padding_probing",
       kDefaultDisableReceiverPaddingProbing);
