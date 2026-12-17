@@ -397,12 +397,24 @@ void ConfigureStreamCapturePage(
   stream->set_status_text("");
 
   stream->set_session_title("Mac (589173341)");
+  stream->set_session_endpoint("589173341");
+  stream->set_session_host_name("Mac");
+  stream->set_session_connected(true);
+  stream->set_stats_fps("60");
+  stream->set_stats_connection_latency("8 ms");
+  stream->set_stats_latency_level(1);
+  stream->set_stats_resolution("2560 × 1440");
+  stream->set_stats_connection_mode("P2P");
+  stream->set_stats_connection_mode_kind(1);
+  stream->set_stats_bandwidth("443 KB/s");
+  stream->set_stats_duration("00:01:23");
   stream->set_displays(
       std::make_shared<slint::VectorModel<slint::SharedString>>(
-          std::vector{slint::SharedString("Display 1")}));
+          std::vector{slint::SharedString("Display 1 (Mac)"),
+                      slint::SharedString("Display 2")}));
   stream->set_frame(CreateStreamPreviewImage());
   stream->set_has_frame(true);
-  const float height = stream->get_custom_titlebar() ? 752.0f : 720.0f;
+  const float height = 760.0f;
   stream->window().set_size(
       slint::LogicalSize(slint::Size<float>{1280.0f, height}));
 }
@@ -843,6 +855,7 @@ bool VerifyWorkbenchActions() {
 bool VerifySystemShortcutMenu() {
   auto stream = crossdesk::ui::StreamWindow::create();
   stream->window().set_size(slint::LogicalSize(slint::Size<float>{1280, 720}));
+  stream->set_privacy_visible(true);
   stream->show();
   std::vector<std::string> commands;
   stream->on_send_shortcut([&](slint::SharedString command) { commands.emplace_back(command); });
@@ -852,35 +865,45 @@ bool VerifySystemShortcutMenu() {
       slint::platform::update_timers_and_animations();
     }
   };
-  const auto click = [&](float x, float y) {
-    const slint::LogicalPosition point({x, stream->get_video_area_top() + y});
+  const auto click_window = [&](float x, float y) {
+    const slint::LogicalPosition point({x, y});
     stream->window().dispatch_pointer_move_event(point);
     stream->window().dispatch_pointer_press_event(point, slint::PointerEventButton::Left);
     stream->window().dispatch_pointer_release_event(point, slint::PointerEventButton::Left);
   };
-  // The toolbar starts collapsed. Reveal it before targeting its buttons.
-  click(19, 19);
-  settle();
+  const auto click_video = [&](float x, float y) {
+    click_window(x, stream->get_video_area_top() + y);
+  };
   stream->set_secure_attention_supported(true);
   settle();
-  click(90, 19);
-  if (!stream->invoke_is_local_control_area(90, 90)) return false;
-  click(90, 68);
+  // Open the Control Center from the right side of the unified top bar.
+  click_window(1235, 20);
+  settle();
+  if (!stream->get_video_menu_open()) return false;
+  if (!stream->invoke_is_local_control_area(1014, 251)) return false;
+  click_video(1014, 251);
+  settle();
+  if (stream->get_video_menu_open()) return false;
 
-  // Switching away from a Windows host hides the entire shortcut entry and
-  // closes an open menu; its former rows must no longer dispatch commands.
-  click(90, 19);
-  if (!stream->invoke_is_local_control_area(90, 90)) return false;
+  // Switching away from a Windows host hides the shortcut section inside the
+  // Control Center; clicking its former coordinates must not dispatch shortcuts.
+  click_window(1235, 20);
+  settle();
+  if (!stream->get_video_menu_open()) return false;
   stream->set_secure_attention_supported(false);
   settle();
-  if (stream->invoke_is_local_control_area(90, 90)) return false;
-  click(90, 98);
+  click_video(1172, 251);
+  settle();
   if (commands != std::vector<std::string>{"Ctrl+Alt+Del"}) return false;
 
   stream->set_secure_attention_supported(true);
   settle();
-  click(90, 19);
-  click(90, 98);
+  if (!stream->get_video_menu_open()) {
+    click_window(1235, 20);
+    settle();
+  }
+  click_video(1172, 251);
+  settle();
   return commands == std::vector<std::string>{"Ctrl+Alt+Del", "Win+L"};
 }
 
@@ -1251,8 +1274,15 @@ int main() {
   stream->set_stats_fps("53");
   stream->set_stats_resolution("3024x1964");
   stream->set_stats_connection_mode("Direct");
+  stream->set_stats_connection_mode_kind(1);
+  stream->set_stats_latency_level(1);
+  stream->set_stats_bandwidth("443 KB/s");
+  stream->set_stats_duration("00:01:23");
+  stream->set_session_endpoint("123456789");
+  stream->set_session_connected(true);
   stream->set_stats_visible(true);
   stream->set_fullscreen_enabled(true);
+  stream->invoke_reset_input_state();
   assert(stream->get_file_transfers()->row_count() == 1);
   assert(stream->get_file_transfer_visible());
   assert(stream->get_stats_rows()->row_count() == 1);

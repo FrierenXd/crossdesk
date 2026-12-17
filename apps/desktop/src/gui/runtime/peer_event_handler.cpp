@@ -510,6 +510,13 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
 
         props->connection_established_ = true;
         props->was_connected_ = true;
+        {
+          const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                  std::chrono::steady_clock::now().time_since_epoch())
+                                  .count();
+          int64_t expected = 0;
+          props->connected_since_ms_.compare_exchange_strong(expected, now_ms);
+        }
         if (props->stream_window_open_) {
           props->enable_mouse_control_ = props->control_mouse_;
           props->clipboard_allowed_ = props->control_mouse_;
@@ -524,6 +531,7 @@ void PeerEventHandler::DispatchConnectionStatus(MiniRtcConnectionStatus status,
         runtime->keyboard_.ReleaseRemotePressedKeys(remote_id,
                                                     "connection_closed");
         props->connection_established_ = false;
+        props->connected_since_ms_.store(0);
         {
           std::lock_guard lock(props->remote_version_mutex_);
           props->remote_host_info_received_ = false;

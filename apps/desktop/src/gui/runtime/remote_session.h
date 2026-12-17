@@ -257,6 +257,7 @@ struct RemoteSession {
   // Shared by minirtc callbacks, Slint rendering and SDL audio callbacks.
   std::atomic<MiniRtcConnectionStatus> connection_status_ = MiniRtcConnectionStatus::MiniRtcConnectionClosed;
   std::atomic<MiniRtcTraversalMode> traversal_mode_{MiniRtcTraversalMode::MiniRtcTraversalUnknown};
+  std::atomic<int64_t> connected_since_ms_{0};
   int fps_ = 0;
   int frame_count_ = 0;
   std::chrono::steady_clock::time_point fps_sample_start_{};

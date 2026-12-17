@@ -77,32 +77,46 @@ bool VerifyStreamPopups(RenderTestPlatform& platform) {
     if (close_synchronously) stream->set_file_transfer_visible(false);
   });
   screen.Settle();
-  // New sessions start with only the logo. Reveal the toolbar through its
-  // normal gesture before testing the buttons to the right of the logo.
-  screen.Click(19, top + 19);
-  constexpr int display_x = 43, shortcut_x = 75, file_x = 203, video_x = 235;
+  // With three displays at 1280px width, top-bar display tabs span x=10..445
+  // (tab 1 center x=227, tab 2 center x=374), and the Control Center trigger
+  // sits on the right edge (center around x=1235, y=20).
+  constexpr int control_center_trigger_x = 1235;
+  constexpr int control_center_trigger_y = 20;
+  constexpr int control_center_margin_x = 930;
+  constexpr int file_tile_x = 985;
+  constexpr int file_tile_y = 109;
+  constexpr int win_l_x = 1172;
+  constexpr int win_l_y = 251;
+  constexpr int quality_low_x = 988;
+  constexpr int quality_low_y = 344;
   for (int repeat = 0; repeat < 2; ++repeat) {
-    screen.Click(display_x + 14, top + 19);
-    if (!Check(screen.Light(display_x + 5, top + 128), "Display menu must fully open without pointer movement")) return false;
-    screen.Click(display_x + 53, top + 94, 4);
-    if (!Check(selected_display == 1 && screen.Black(display_x + 5, top + 128),
-               "Display selection must survive live refresh and close the menu")) return false;
-    screen.Click(shortcut_x + 14, top + 19);
-    if (!Check(screen.Light(shortcut_x + 5, top + 102), "Shortcut menu must open without pointer movement")) return false;
-    screen.Click(shortcut_x + 31, top + 94, 4);
-    if (!Check(shortcut == "Win+L" && screen.Black(shortcut_x + 5, top + 102),
-               "Shortcut selection must close the menu immediately")) return false;
-    screen.Click(video_x + 14, top + 19);
-    if (!Check(stream->get_video_menu_open() && screen.Light(video_x + 4, top + 210),
-               "Video settings menu must fully open without pointer movement")) return false;
-    screen.Click(video_x + 41, top + 80, 4);
-    screen.Click(900, top + 300);
+    const int target_tab = repeat == 0 ? 1 : 2;
+    const int tab_x = target_tab == 1 ? 227 : 374;
+    screen.Click(tab_x, 20, 4);
+    if (!Check(selected_display == target_tab && stream->get_selected_display() == target_tab,
+               "Top-bar display tab selection must survive live refresh")) return false;
+
+    shortcut.clear();
+    screen.Click(control_center_trigger_x, control_center_trigger_y);
+    if (!Check(stream->get_video_menu_open() && screen.Light(control_center_margin_x, top + 200),
+               "Control Center must fully open without pointer movement")) return false;
+    screen.Click(win_l_x, top + win_l_y, 4);
+    if (!Check(shortcut == "Win+L" && !stream->get_video_menu_open() &&
+                   screen.Black(control_center_margin_x, top + 200),
+               "Shortcut selection must dispatch and close Control Center immediately")) return false;
+
+    screen.Click(control_center_trigger_x, control_center_trigger_y);
+    if (!Check(stream->get_video_menu_open() && screen.Light(control_center_margin_x, top + 200),
+               "Control Center must reopen without pointer movement")) return false;
+    screen.Click(quality_low_x, top + quality_low_y, 4);
+    screen.Click(500, top + 300);
     if (!Check(!stream->get_video_menu_open() && video_changes == repeat + 1,
                "Video selection and outside dismissal must respond immediately")) return false;
   }
   if (!Check(remote_presses == 0 && remote_releases == 0 && remote_scrolls == 0,
              "Menu gestures must not be forwarded to the peer")) return false;
-  screen.Click(file_x + 14, top + 19);
+  screen.Click(control_center_trigger_x, control_center_trigger_y);
+  screen.Click(file_tile_x, top + file_tile_y);
   const int panel_y = top + int(stream->get_video_area_height()) - 210;
   if (!Check(file_visible && screen.Light(20, panel_y + 25),
              "File progress must appear without pointer movement")) return false;
@@ -128,11 +142,12 @@ bool VerifyStreamPopups(RenderTestPlatform& platform) {
   if (!Check(remote_presses == 0 && remote_releases == 0,
              "Closing file progress must not send an orphan pointer release")) return false;
   close_synchronously = true;
-  screen.Click(file_x + 14, top + 19);
+  screen.Click(control_center_trigger_x, control_center_trigger_y);
+  screen.Click(file_tile_x, top + file_tile_y);
   screen.Click(430, panel_y + 16, 4);
   if (!Check(!file_visible && screen.Black(20, panel_y + 25) && remote_releases == 0,
              "Synchronous file panel dismissal must consume its closing release")) return false;
-  screen.Click(900, top + 300);
+  screen.Click(500, top + 300);
   return Check(remote_presses == 1 && remote_releases == 1,
                "Closing local menus must restore remote input");
 }

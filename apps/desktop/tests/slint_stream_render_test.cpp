@@ -50,6 +50,8 @@ int main() {
   stream->show();
   stream->set_secure_attention_supported(false);
   stream->set_privacy_visible(true);
+  auto displays = std::make_shared<slint::VectorModel<slint::SharedString>>();
+  stream->set_displays(displays);
   auto rows = std::make_shared<slint::VectorModel<crossdesk::ui::NetworkStatsRow>>();
   stream->set_stats_rows(rows);
   std::vector<crossdesk::ui::NetworkStatsRow> stats(4);
@@ -77,24 +79,22 @@ int main() {
   };
   settle();
   const float top = stream->get_video_area_top();
-  // The initial control is only the logo. Wait for the toolbar reveal before
-  // clicking network status, just as a user does in a new session.
-  const slint::LogicalPosition logo({19, top + 19});
-  stream->window().dispatch_pointer_move_event(logo);
-  stream->window().dispatch_pointer_press_event(logo, slint::PointerEventButton::Left);
-  stream->window().dispatch_pointer_release_event(logo, slint::PointerEventButton::Left);
-  settle(20);
-  for (bool dock_right : {false, true}) {
-    if (dock_right) {
-      stream->invoke_begin_control_drag(5, 20);
-      stream->invoke_move_control_drag(1275, 20);
-      stream->invoke_end_control_drag();
+  if (top < 39.5f || top > 40.5f) {
+    std::cerr << "Windowed top bar must reserve 40px above the video area; top="
+              << top << '\n';
+    return 1;
+  }
+  for (bool multi_display : {false, true}) {
+    if (multi_display) {
+      crossdesk::ui::UpdateModelRows(
+          *displays, std::vector<slint::SharedString>{"Display 1", "Display 2", "Display 3"});
       settle();
     }
-    // With privacy visible and no Windows shortcuts, the toolbar is 344 px.
-    // Its logo moves to the trailing edge when docked on the right.
-    const int control_x = dock_right ? int(stream->get_video_area_width()) - 344 : 0;
-    const slint::LogicalPosition button({float(control_x + (dock_right ? 214 : 250)), top + 19});
+    // The telemetry pill sits immediately to the right of the display tabs:
+    // 10px padding + 210px default tab + 8px gap = 228px, or 10px + 435px + 8px = 453px
+    // with three display tabs at 1280px window width.
+    const int stats_x = multi_display ? 453 : 228;
+    const slint::LogicalPosition button({float(stats_x + 32), 20.0f});
     stream->window().dispatch_pointer_move_event(button);
     settle(35); // Include the tooltip that appears before the click.
     for (bool expanded : {true, false, true, false}) {
@@ -102,22 +102,22 @@ int main() {
       stream->window().dispatch_pointer_release_event(button, slint::PointerEventButton::Left);
       settle(); // No pointer movement: animation must finish on its own.
       if (stats_visible != expanded) {
-        std::cerr << "Network status button did not toggle the panel; dock_right="
-                  << dock_right << '\n';
+        std::cerr << "Top-bar telemetry pill did not toggle the panel; multi_display="
+                  << multi_display << '\n';
         return 1;
       }
       for (int y : {65, 195}) {
-        const auto pixel = adapter.pixels[(int(top) + y) * 1280 + control_x + 4];
+        const auto pixel = adapter.pixels[(int(top) + y) * 1280 + stats_x + 4];
         const bool painted = pixel.r >= 240 && pixel.g >= 240 && pixel.b >= 240;
         const bool cleared = pixel.r == 0 && pixel.g == 0 && pixel.b == 0;
         if (expanded ? !painted : !cleared) {
           std::cerr << "Stats must fully " << (expanded ? "expand" : "collapse")
-                    << " without pointer movement; dock_right=" << dock_right
+                    << " without pointer movement; multi_display=" << multi_display
                     << ", y=" << y << ", pixel=" << int(pixel.r) << ','
                     << int(pixel.g) << ',' << int(pixel.b) << '\n';
           return 1;
         }
-        if (stream->invoke_is_local_control_area(control_x + 4, y) != expanded) {
+        if (stream->invoke_is_local_control_area(stats_x + 4, y) != expanded) {
           std::cerr << "Stats input area must match the rendered panel\n";
           return 1;
         }

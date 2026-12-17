@@ -358,6 +358,24 @@ inline int ApplyStreamWindowStrings(
       Text(localization::transport_encryption_enabled[language]));
   strings.set_stats_encryption_disabled(
       Text(localization::transport_encryption_disabled[language]));
+  strings.set_control_center(
+      Text(localization::stream_control_center[language]));
+  strings.set_quick_actions(
+      Text(localization::stream_quick_actions[language]));
+  strings.set_video_and_display(
+      Text(localization::stream_video_and_display[language]));
+  strings.set_input_settings(
+      Text(localization::stream_input_settings[language]));
+  strings.set_mouse_controlled_short(
+      Text(localization::stream_mouse_controlled_short[language]));
+  strings.set_mouse_view_only_short(
+      Text(localization::stream_mouse_view_only_short[language]));
+  strings.set_connecting_short(
+      Text(localization::stream_connecting_short[language]));
+  strings.set_topbar_expand(
+      Text(localization::stream_topbar_expand[language]));
+  strings.set_topbar_collapse(
+      Text(localization::stream_topbar_collapse[language]));
   return language;
 }
 

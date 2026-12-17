@@ -649,6 +649,15 @@ inline constexpr TranslationRow kTranslationRows[] = {
   {"被控端更新中，正在自动重连…", {"被控端更新中，正在自动重连…", "Remote updating, auto-reconnecting…", "Обновление, переподключение…", "被控端更新中，正在自動重連…", "更新中・自動再接続中…", "업데이트 중, 자동 재연결 중…", "Update läuft, verbinde neu…", "Mise à jour, reconnexion…", "Actualizando, reconectando…", "Atualizando, reconectando…", "Güncelleniyor, bağlanılıyor…", "מתעדכן, מתחבר מחדש…"}},
   {"防止系统自动休眠", {"防止系统自动休眠", "Prevent system sleep", "Предотвращать сон системы", "防止系統自動休眠", "システムの自動スリープを防止", "시스템 자동 절전 방지", "Automatischen Ruhezustand verhindern", "Empêcher la mise en veille du système", "Evitar suspensión automática del sistema", "Impedir suspensão automática do sistema", "Sistemin otomatik uyku modunu engelle", "מניעת שינה אוטומטית של המערכת"}},
   {"允许熄屏与锁屏，但阻止系统自动休眠，以保持设备在线随时可远程控制。", {"允许熄屏与锁屏，但阻止系统自动休眠，以保持设备在线随时可远程控制。", "Allows display sleep and screen lock while preventing system idle sleep so this device stays reachable for remote control.", "Разрешает отключение и блокировку экрана, но предотвращает сон системы для постоянной доступности удалённого управления.", "允許熄屏與鎖屏，但阻止系統自動休眠，以保持裝置在線隨時可遠端控制。", "画面消灯やロックは許可しつつシステムの自動スリープを防止し、いつでもリモート接続できる状態を維持します。", "화면 꺼짐과 잠금은 허용하면서 시스템 자동 절전을 방지하여 언제든 원격 제어할 수 있도록 유지합니다.", "Erlaubt Bildschirmabschaltung und Sperrbildschirm, verhindert aber den automatischen Ruhezustand für jederzeitigen Fernzugriff.", "Autorise l’extinction et le verrouillage de l’écran tout en empêchant la veille du système pour rester joignable à distance.", "Permite apagar y bloquear la pantalla mientras evita la suspensión del sistema para mantener el acceso remoto siempre disponible.", "Permite desligar e bloquear a tela, mas impede a suspensão do sistema para manter o acesso remoto sempre disponível.", "Ekranın kapanmasına ve kilitlenmesine izin verirken uzaktan erişim için sistemin uyku moduna geçmesini engeller.", "מאפשר כיבוי ונעילת מסך תוך מניעת שינה של המערכת כדי להישאר זמין לשליטה מרחוק."}},
+  {"控制中心", {"控制中心", "Control Center", "Центр управления", "控制中心", "コントロールセンター", "제어 센터", "Kontrollzentrum", "Centre de contrôle", "Centro de control", "Centro de controle", "Kontrol Merkezi", "מרכז הבקרה"}},
+  {"快捷操作", {"快捷操作", "Quick Actions", "Быстрые действия", "快捷操作", "クイック操作", "빠른 작업", "Schnellaktionen", "Actions rapides", "Acciones rápidas", "Ações rápidas", "Hızlı İşlemler", "פעולות מהירות"}},
+  {"画面与显示", {"画面与显示", "Display & Video", "Экран и видео", "畫面與顯示", "画面と映像", "화면 및 비디오", "Anzeige & Video", "Affichage et vidéo", "Pantalla y video", "Tela e vídeo", "Ekran ve Video", "תצוגה ווידאו"}},
+  {"键鼠设置", {"键鼠设置", "Input Settings", "Ввод", "鍵鼠設定", "入力設定", "입력 설정", "Eingabe", "Entrée", "Entrada", "Entrada", "Giriş Ayarları", "קלט"}},
+  {"主控光标", {"主控光标", "Control", "Управление", "主控游標", "操作中", "제어 중", "Steuerung", "Contrôle", "Control", "Controle", "Kontrol", "שליטה"}},
+  {"只看模式", {"只看模式", "View only", "Просмотр", "只看模式", "閲覧のみ", "보기 전용", "Nur Ansicht", "Lecture seule", "Solo ver", "Somente ver", "Yalnızca izle", "צפייה בלבד"}},
+  {"连接中", {"连接中", "Connecting", "Подключение", "連線中", "接続中", "연결 중", "Verbinden", "Connexion", "Conectando", "Conectando", "Bağlanıyor", "מתחבר"}},
+  {"展开顶栏", {"展开顶栏", "Show toolbar", "Показать панель", "展開頂欄", "バーを表示", "상단 바 펼치기", "Leiste einblenden", "Afficher la barre", "Mostrar barra", "Mostrar barra", "Üst çubuğu göster", "הצג סרגל"}},
+  {"收起顶栏", {"收起顶栏", "Hide toolbar", "Скрыть панель", "收起頂欄", "バーを隠す", "상단 바 접기", "Leiste ausblenden", "Masquer la barre", "Ocultar barra", "Ocultar barra", "Üst çubuğu gizle", "הסתר סרגל"}},
 };
 
 struct NamedTranslation { const char* name; const char* literal; };
@@ -995,6 +1004,15 @@ inline constexpr NamedTranslation kNamedTranslations[] = {
   {"remote_updating_disconnect", "断开连接"},
   {"prevent_system_sleep", "防止系统自动休眠"},
   {"prevent_system_sleep_hint", "允许熄屏与锁屏，但阻止系统自动休眠，以保持设备在线随时可远程控制。"},
+  {"stream_control_center", "控制中心"},
+  {"stream_quick_actions", "快捷操作"},
+  {"stream_video_and_display", "画面与显示"},
+  {"stream_input_settings", "键鼠设置"},
+  {"stream_mouse_controlled_short", "主控光标"},
+  {"stream_mouse_view_only_short", "只看模式"},
+  {"stream_connecting_short", "连接中"},
+  {"stream_topbar_expand", "展开顶栏"},
+  {"stream_topbar_collapse", "收起顶栏"},
 };
 inline constexpr const char* kSlintLiterals[] = {
   "此端口已被占用，",
@@ -1589,7 +1607,16 @@ inline constexpr const char* kSlintLiterals[] = {
   X(remote_updating_short) \
   X(remote_updating_disconnect) \
   X(prevent_system_sleep) \
-  X(prevent_system_sleep_hint)
+  X(prevent_system_sleep_hint) \
+  X(stream_control_center) \
+  X(stream_quick_actions) \
+  X(stream_video_and_display) \
+  X(stream_input_settings) \
+  X(stream_mouse_controlled_short) \
+  X(stream_mouse_view_only_short) \
+  X(stream_connecting_short) \
+  X(stream_topbar_expand) \
+  X(stream_topbar_collapse)
 
 }  // namespace localization
 }  // namespace crossdesk

@@ -588,6 +588,38 @@ std::string FormatTransferRate(uint32_t bits_per_second) {
   return bits_per_second == 0 ? std::string{} : FormatBitrate(bits_per_second);
 }
 
+std::string FormatBandwidthBytesPerSec(uint32_t bits_per_second) {
+  const uint64_t bytes_per_second = static_cast<uint64_t>(bits_per_second) / 8;
+  if (bytes_per_second == 0) {
+    return {};
+  }
+  char text[48];
+  if (bytes_per_second < 1024) {
+    std::snprintf(text, sizeof(text), "%llu B/s",
+                  static_cast<unsigned long long>(bytes_per_second));
+  } else if (bytes_per_second < 1024 * 1024) {
+    std::snprintf(text, sizeof(text), "%llu KB/s",
+                  static_cast<unsigned long long>(bytes_per_second / 1024));
+  } else {
+    std::snprintf(text, sizeof(text), "%.1f MB/s",
+                  bytes_per_second / (1024.0 * 1024.0));
+  }
+  return text;
+}
+
+std::string FormatSessionDuration(int64_t elapsed_seconds) {
+  if (elapsed_seconds < 0) elapsed_seconds = 0;
+  const int64_t hours = elapsed_seconds / 3600;
+  const int64_t minutes = (elapsed_seconds % 3600) / 60;
+  const int64_t seconds = elapsed_seconds % 60;
+  char text[32];
+  std::snprintf(text, sizeof(text), "%02lld:%02lld:%02lld",
+                static_cast<long long>(hours),
+                static_cast<long long>(minutes),
+                static_cast<long long>(seconds));
+  return text;
+}
+
 std::string FormatLossRate(float loss_rate) {
   if (loss_rate < 0.01f) {
     return "0%";
@@ -873,7 +905,7 @@ bool PlaceStreamControlPointer(const slint::Window& window, float x, float y) {
 #endif
 }
 
-constexpr int kWaylandTitlebarLogicalHeight = 32;
+constexpr int kStreamTopbarLogicalHeight = 40;
 
 SDL_DisplayID DisplayForSlintWindow(const slint::Window& window) {
   const auto position = window.position();
@@ -1067,7 +1099,7 @@ struct GuiApplication::StreamView {
   WindowDragState drag;
   std::string endpoint;
   unsigned endpoint_window_number = 1;
-  ConfigCenter::StreamWindowSize normal_size{1280, 720};
+  ConfigCenter::StreamWindowSize normal_size{1280, 720 + kStreamTopbarLogicalHeight};
   int position_attempts = 2;
 #if defined(__APPLE__)
   int chrome_attempts = 30;
@@ -4662,7 +4694,6 @@ void GuiApplication::InitializeStreamWindow(StreamView& view) {
     NotifyVideoFrameReady(*view.session);
   });
   view.session->SetVideoRenderer(view.renderer);
-  if (stream->get_custom_titlebar()) view.normal_size.height += kWaylandTitlebarLogicalHeight;
   if (auto saved = config_center_->GetStreamWindowSize(view.session->device_preference_key_))
     view.normal_size = *saved;
   view.restore_fullscreen =
@@ -4679,6 +4710,8 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   auto title = "ufreedesk — " + (name.empty() ? view.endpoint : name + " (" + view.endpoint + ")");
   if (view.endpoint_window_number > 1) title += " #" + std::to_string(view.endpoint_window_number);
   stream->set_session_title(UiText(title));
+  stream->set_session_endpoint(UiText(view.endpoint));
+  stream->set_session_host_name(UiText(name.empty() ? view.endpoint : name));
 #if _WIN32
   ConfigureWindowsStreamTaskbar(stream->window().win32_hwnd());
   ConfigureWindowsWindowIcons(stream->window().win32_hwnd());
@@ -4987,9 +5020,14 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
     std::lock_guard lock(props->remote_version_mutex_);
     displays.reserve(props->display_info_list_.size());
     for (size_t index = 0; index < props->display_info_list_.size(); ++index) {
-      displays.emplace_back(UiText(localization::FormatDisplayLabel(
+      std::string label = localization::FormatDisplayLabel(
           index, props->display_info_list_[index].name,
-          localization_language_index_)));
+          localization_language_index_);
+      if (props->display_info_list_.size() == 1 && !name.empty() &&
+          label.find('(') == std::string::npos) {
+        label += " (" + name + ")";
+      }
+      displays.emplace_back(UiText(label));
     }
     if (status == MiniRtcConnectionStatus::MiniRtcConnectionConnected &&
         props->remote_host_info_received_ && props->display_restore_pending_ &&
@@ -5082,15 +5120,27 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   ui::UpdateModelRows(*view.stats_model, std::move(stats_rows));
   {
     std::lock_guard lock(props->video_frame_mutex_);
-    stream->set_stats_resolution(UiText(FormatResolution(props->video_width_, props->video_height_)));
+    stream->set_stats_resolution(UiText(
+        props->video_width_ > 0 && props->video_height_ > 0
+            ? FormatResolution(props->video_width_, props->video_height_)
+            : std::string{}));
   }
   const auto mode = props->traversal_mode_.load();
   const bool direct = mode == MiniRtcTraversalP2P &&
                       status == MiniRtcConnectionConnected;
+  stream->set_session_connected(status == MiniRtcConnectionConnected);
+  stream->set_stats_connection_mode_kind(
+      status != MiniRtcConnectionConnected ? 0
+      : mode == MiniRtcTraversalP2P ? 1
+      : mode == MiniRtcTraversalRelay ? 2 : 0);
   stream->set_stats_connection_mode(UiText(mode == MiniRtcTraversalP2P
       ? localization::connection_mode_direct[localization_language_index_]
       : mode == MiniRtcTraversalRelay
           ? localization::connection_mode_relay[localization_language_index_] : "—"));
+  stream->set_stats_bandwidth(UiText(
+      status == MiniRtcConnectionConnected
+          ? FormatBandwidthBytesPerSec(net.total_inbound_stats.bitrate)
+          : std::string{}));
   stream->set_stats_local_endpoint(UiText(direct ? net.local_endpoint : ""));
   std::string remote_endpoint = direct ? net.remote_endpoint : "";
   const auto& session = props->lan_session_;
@@ -5102,18 +5152,27 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   stream->set_stats_remote_endpoint(UiText(remote_endpoint));
 
   stream->set_stats_fps(UiText(std::to_string(props->fps_)));
-  if (props->net_traffic_stats_button_pressed_) {
+  const auto now = std::chrono::steady_clock::now();
+  const bool connected_now = status == MiniRtcConnectionConnected;
+  const int64_t connected_since_ms = props->connected_since_ms_.load();
+  if (connected_now && connected_since_ms > 0) {
+    const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            now.time_since_epoch())
+                            .count();
+    stream->set_stats_duration(
+        UiText(FormatSessionDuration(std::max<int64_t>(0, (now_ms - connected_since_ms) / 1000))));
+  } else {
+    stream->set_stats_duration(UiText(""));
+  }
+  if (connected_now) {
     const auto decoded = props->received_video_stats_.Get();
     stream->set_stats_decode_fps(UiText(decoded.fps ? std::to_string(*decoded.fps) : "—"));
     stream->set_stats_target_fps(UiText(view.confirmed_frame_rate ? std::to_string(*view.confirmed_frame_rate) : "—"));
   }
-  const auto now = std::chrono::steady_clock::now();
-  const bool show_latency = props->net_traffic_stats_button_pressed_ &&
-                            status == MiniRtcConnectionConnected;
-  const bool refresh_latency = show_latency &&
+  const bool refresh_latency = connected_now &&
       (props->last_latency_refresh_ == std::chrono::steady_clock::time_point{} ||
        now - props->last_latency_refresh_ >= 1s);
-  if (!show_latency) {
+  if (!connected_now) {
     props->last_latency_refresh_ = {};
     props->video_latency_snapshot_.reset();
   } else if (refresh_latency) {
@@ -5128,13 +5187,16 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
                   : "—"));
   const auto display_rtt = props->net_traffic_stats_.SmoothedRttMs(now);
   std::string connection_latency = "—";
-  if (show_latency && display_rtt) {
+  int latency_level = 0;
+  if (connected_now && display_rtt) {
     connection_latency =
         *display_rtt < 1
             ? "<1 ms"
             : std::to_string(static_cast<int>(std::lround(*display_rtt))) + " ms";
+    latency_level = *display_rtt < 80.0 ? 1 : *display_rtt <= 180.0 ? 2 : 3;
   }
   stream->set_stats_connection_latency(UiText(connection_latency));
+  stream->set_stats_latency_level(latency_level);
   if (refresh_latency) {
     LOG_DEBUG("Latency stats: remote={} video_ms={} video_samples={} video_endpoint={} "
               "rtt_raw_ms={} rtt_display_ms={}",
