@@ -1693,7 +1693,7 @@ export component StreamWindow inherits Window {
 
                 if pointer.remote-hover-or-grab && !root.modal-visible && !root.control-menu-open: AdjustedPointer {
                     z: 16;
-                    cursor-shape: root.remote-cursor-active ? root.remote-cursor-shape : 0;
+                    shape: root.remote-cursor-active ? root.remote-cursor-shape : 0;
                 }
 
                 // Fullscreen top-edge pull handle when the overlay top bar is collapsed.
