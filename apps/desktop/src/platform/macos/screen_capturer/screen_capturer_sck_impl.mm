@@ -23,6 +23,7 @@
 #include <limits>
 #include <map>
 #include <mutex>
+#include <shared_mutex>
 #include <vector>
 #include "display_info.h"
 #include <display_stream_id.h>
@@ -148,7 +149,11 @@ API_AVAILABLE(macos(14.0))
 // completes.
 - (void)releaseCapturer;
 - (void)privacyCoversChanged:(NSNotification*)notification;
+- (void)schedulePrivacyRetry;
 - (void)scheduleHealthCheck:(uint64_t)session;
+- (void)startPreparedStream:(SCStream*)stream generation:(uint64_t)generation
+                   revision:(uint64_t)revision complete:(BOOL)complete
+              configuration:(SCStreamConfiguration*)configuration;
 - (void)configurationFinished:(SCStream*)stream generation:(uint64_t)generation
                      revision:(uint64_t)revision complete:(BOOL)complete
                 configuration:(SCStreamConfiguration*)configuration error:(NSError*)error;
@@ -182,7 +187,9 @@ class API_AVAILABLE(macos(14.0)) ScreenCapturerSckImpl : public ScreenCapturer {
   std::vector<DisplayInfo> GetDisplayInfoList() override {
     std::lock_guard<std::mutex> lock(lock_);
     auto displays = display_info_list_;
-    if (capture_requested_ && !stream_running_ && !displays.empty()) {
+    if (capture_requested_ && !stream_running_ &&
+        current_monitor_index_ >= 0 &&
+        current_monitor_index_ < static_cast<int>(displays.size())) {
       // Preserve the negotiated slot, but suspend input until SCK has a target.
       auto& target = displays[current_monitor_index_];
       target = DisplayInfo(nullptr, target.name, false, 0, 0, 0, 0);
@@ -230,6 +237,8 @@ class API_AVAILABLE(macos(14.0)) ScreenCapturerSckImpl : public ScreenCapturer {
   // nil if an error occurred. May run on an arbitrary thread.
   void OnShareableContentCreated(SCShareableContent *content, uint64_t generation,
                                 uint64_t revision, NSError* error);
+  void StartPreparedStream(SCStream* source, uint64_t generation, uint64_t revision,
+                           bool complete, SCStreamConfiguration* configuration);
   void ConfigurationFinished(SCStream* source, uint64_t generation, uint64_t revision,
                              bool complete, SCStreamConfiguration* configuration,
                              NSError* error);
@@ -269,6 +278,10 @@ class API_AVAILABLE(macos(14.0)) ScreenCapturerSckImpl : public ScreenCapturer {
   std::mutex lock_;
   // Provides captured desktop frames.
   SCStream *__strong stream_ = nil;
+  bool stream_started_ = false;
+  CGDirectDisplayID stream_display_ = kCGNullDirectDisplay;
+  int stream_monitor_index_ = -1;
+  std::string stream_id_;
   // Currently selected display, or 0 if the full desktop is selected. This capturer does not
   // support full-desktop capture, and will fall back to the first display.
   CGDirectDisplayID current_display_ = 0;
@@ -284,6 +297,7 @@ static std::string NSStringToUtf8(NSString *value) {
 }
 
 static std::string GetAppKitDisplayName(CGDirectDisplayID display_id) {
+  if (![NSThread isMainThread]) return "";
   if (@available(macOS 10.15, *)) {
     @autoreleasepool {
       for (NSScreen *screen in NSScreen.screens) {
@@ -557,12 +571,23 @@ int ScreenCapturerSckImpl::SwitchTo(int monitor_index) {
                monitor_index, display_id_map_.size());
       return -1;
     }
-    if (current_monitor_index_ != monitor_index || current_display_ != display_it->second)
+    const bool display_changed =
+        current_monitor_index_ != monitor_index ||
+        current_display_ != display_it->second;
+    if (display_changed) {
       idle_image_ = nil;
+      if (recovery_pending_) {
+        recovery_pending_ = false;
+        recovery_attempt_ = 0;
+      }
+    }
     current_monitor_index_ = monitor_index;
     current_display_ = display_it->second;
     current_stream_id_ = MakeDisplayStreamId(monitor_index);
-    should_reconfigure = capture_requested_;
+    should_reconfigure = capture_requested_ &&
+        (display_changed || !stream_ ||
+         stream_monitor_index_ != current_monitor_index_ ||
+         stream_display_ != current_display_);
   }
   if (should_reconfigure) {
     StartOrReconfigureCapturer();
@@ -583,7 +608,9 @@ int ScreenCapturerSckImpl::ResetToInitialMonitor() {
     }
     const CGDirectDisplayID target_display = display_it->second;
     if (current_display_ == target_display &&
-        current_monitor_index_ == target) {
+        current_monitor_index_ == target &&
+        (!stream_ || (stream_monitor_index_ == target &&
+                      stream_display_ == target_display))) {
       return 0;
     }
     current_monitor_index_ = target;
@@ -628,23 +655,40 @@ void ScreenCapturerSckImpl::SetCaptureFrameRate(int fps) {
 }
 
 int ScreenCapturerSckImpl::Stop() {
-  std::lock_guard<std::mutex> lock(lock_);
-  capture_requested_ = false;
-  awaiting_recovery_filter_ = false;
-  stream_running_ = received_frame_ = recovery_pending_ = false;
-  idle_image_ = nil;
-  recovery_attempt_ = 0;
-  suspended_since_ = {};
-  ++capture_session_;
-  configuration_in_flight_ = reconfigure_pending_ = false;
-  applied_configuration_ = nil;
-  ++configuration_generation_;
-  if (stream_) {
-    LOG_INFO("Stopping stream");
-    [stream_ stopCaptureWithCompletionHandler:nil];
+  SCStream *old_stream = nil;
+  SckHelper *old_helper = nil;
+  bool old_stream_started = false;
+  {
+    std::lock_guard<std::mutex> lock(lock_);
+    capture_requested_ = false;
+    awaiting_recovery_filter_ = false;
+    stream_running_ = received_frame_ = recovery_pending_ = false;
+    idle_image_ = nil;
+    recovery_attempt_ = 0;
+    suspended_since_ = {};
+    ++capture_session_;
+    configuration_in_flight_ = reconfigure_pending_ = false;
+    applied_configuration_ = nil;
+    ++configuration_generation_;
+    old_stream = stream_;
+    old_stream_started = stream_started_;
+    old_helper = helper_;
     stream_ = nil;
+    stream_started_ = false;
+    stream_display_ = kCGNullDirectDisplay;
+    stream_monitor_index_ = -1;
+    stream_id_.clear();
+    if (privacy_) privacy_->CaptureChanged(false);
   }
-  if (privacy_) privacy_->CaptureChanged(false);
+  if (old_stream) {
+    LOG_INFO("Stopping stream");
+    if (old_helper) {
+      [old_stream removeStreamOutput:old_helper type:SCStreamOutputTypeScreen error:nil];
+    }
+    if (old_stream_started) {
+      [old_stream stopCaptureWithCompletionHandler:nil];
+    }
+  }
 
   return 0;
 }
@@ -652,18 +696,25 @@ int ScreenCapturerSckImpl::Stop() {
 void ScreenCapturerSckImpl::OnShareableContentCreated(SCShareableContent *content,
                                                      uint64_t generation, uint64_t revision,
                                                      NSError* error) {
+  auto clear_in_flight = [&] {
+    std::lock_guard<std::mutex> lock(lock_);
+    if (capture_requested_ && generation == configuration_generation_) {
+      configuration_in_flight_ = false;
+    }
+  };
+
   {
     std::lock_guard<std::mutex> lock(lock_);
     if (!capture_requested_ || generation != configuration_generation_) {
       LOG_INFO("Ignoring stale ScreenCaptureKit display refresh after stop");
       return;
     }
-    configuration_in_flight_ = false;
   }
 
   // The window list belongs to the privacy revision present when the request
   // was issued. A newer cover must be enumerated by a new request.
   if (GetMacPrivacyCaptureState().revision != revision) {
+    clear_in_flight();
     StartOrReconfigureCapturer();
     return;
   }
@@ -682,11 +733,17 @@ void ScreenCapturerSckImpl::OnShareableContentCreated(SCShareableContent *conten
 
   SCDisplay *captured_display = nil;
   bool show_cursor = false;
+  int logical_index = 0;
+  int capture_fps = 60;
+  std::string stable_stream_id;
+  bool needs_new_stream = false;
+  bool need_display_name = false;
+  CGDirectDisplayID target_display_id = kCGNullDirectDisplay;
+  SckHelper *helper = nil;
   {
     std::lock_guard<std::mutex> lock(lock_);
     if (!capture_requested_ || generation != configuration_generation_) return;
-
-    int logical_index = current_monitor_index_;
+    logical_index = current_monitor_index_;
     if (logical_index < 0 ||
         logical_index >= static_cast<int>(display_info_list_.size())) {
       logical_index = 0;
@@ -720,9 +777,10 @@ void ScreenCapturerSckImpl::OnShareableContentCreated(SCShareableContent *conten
       const auto old_display =
           static_cast<CGDirectDisplayID>(reinterpret_cast<uintptr_t>(info.handle));
       const CGDirectDisplayID new_display = captured_display.displayID;
-      const std::string stable_stream_id = ResolveDisplayStreamId(
+      stable_stream_id = ResolveDisplayStreamId(
           current_stream_id_.c_str(), display_info_list_.size(), logical_index);
       if (stable_stream_id.empty()) {
+        configuration_in_flight_ = false;
         LOG_ERROR("Cannot map macOS display {} to a registered video stream",
                   new_display);
         return;
@@ -742,10 +800,8 @@ void ScreenCapturerSckImpl::OnShareableContentCreated(SCShareableContent *conten
       info.bottom = static_cast<int>(bounds.origin.y + bounds.size.height);
       info.width = info.right - info.left;
       info.height = info.bottom - info.top;
-      const std::string refreshed_name = GetDisplayName(new_display);
-      if (!refreshed_name.empty()) {
-        info.name = refreshed_name;
-      }
+      need_display_name = (old_display != new_display) || info.name.empty();
+      target_display_id = new_display;
 
       if (old_display != new_display) {
         idle_image_ = nil;
@@ -754,12 +810,29 @@ void ScreenCapturerSckImpl::OnShareableContentCreated(SCShareableContent *conten
                  logical_index, old_display, new_display, stable_stream_id);
       }
     }
+    helper = helper_;
     show_cursor = show_cursor_;
+    capture_fps = fps_ > 0 ? fps_ : 60;
+    if (captured_display) {
+      needs_new_stream = !stream_ ||
+          stream_display_ != captured_display.displayID ||
+          stream_monitor_index_ != logical_index ||
+          stream_id_ != stable_stream_id;
+    }
   }
 
   if (!captured_display) {
     RecoverCapture(generation, "Failed to find valid display", CaptureInterruption::display_loss);
     return;
+  }
+  if (!helper) {
+    clear_in_flight();
+    return;
+  }
+
+  std::string refreshed_name;
+  if (need_display_name && target_display_id != kCGNullDirectDisplay) {
+    refreshed_name = GetDisplayName(target_display_id);
   }
 
   const auto privacy_capture = GetMacPrivacyCaptureState();
@@ -789,10 +862,12 @@ void ScreenCapturerSckImpl::OnShareableContentCreated(SCShareableContent *conten
     // A departing display may take its window out of SCK's list before
     // AppKit publishes the replacement covers. Keep the last complete filter.
     if (privacy_capture.applied_revision == privacy_capture.revision && !layout_settling) {
+      clear_in_flight();
       if (privacy_) privacy_->Fail("ScreenCaptureKit could not enumerate every privacy cover");
       return; // Preserve the existing exclusion until recovery removes covers.
     }
     if (wait_for_windows) {
+      clear_in_flight();
       RetryPrivacyFilter();
       return;
     }
@@ -834,42 +909,159 @@ void ScreenCapturerSckImpl::OnShareableContentCreated(SCShareableContent *conten
   config.height = height;
   config.captureResolution = SCCaptureResolutionAutomatic;
   config.queueDepth = 3;
-  std::unique_lock<std::mutex> lock(lock_);
-  config.minimumFrameInterval = CMTimeMake(1, fps_);
-  if (!capture_requested_ || generation != configuration_generation_) return;
-  if (configuration_in_flight_) { reconfigure_pending_ = true; return; }
-  if (GetMacPrivacyCaptureState().revision != revision) {
-    lock.unlock();
-    RetryPrivacyFilter();
-    return;
-  }
-  configuration_in_flight_ = true;
+  config.minimumFrameInterval = CMTimeMake(1, capture_fps);
 
-  if ((width != physical_width || height != physical_height) &&
-      (!applied_configuration_ || config.width != applied_configuration_.width ||
-       config.height != applied_configuration_.height)) {
-    LOG_INFO("Requesting macOS capture at {}x{} for a {}x{} display",
-             width, height, physical_width, physical_height);
-  }
+  if (needs_new_stream) {
+    // Switching an active SCStream across different SCDisplays via
+    // updateContentFilter can silently stall frame delivery on macOS.
+    // Build and start a fresh SCStream for the target display instead.
+    SCStream *new_stream = [[SCStream alloc] initWithFilter:filter
+                                              configuration:config
+                                                   delegate:helper];
+    if (!new_stream) {
+      RecoverCapture(generation, "Failed to create SCStream");
+      return;
+    }
 
-  if (stream_) {
-    SckHelper* helper = helper_;
-    SCStream* source = stream_;
+    NSError *add_stream_output_error = nil;
+    dispatch_queue_attr_t queue_attr = dispatch_queue_attr_make_with_qos_class(
+        DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0);
+    dispatch_queue_t queue = dispatch_queue_create("ScreenCaptureKit.Queue", queue_attr);
+    bool add_stream_output_result = [new_stream addStreamOutput:helper
+                                                           type:SCStreamOutputTypeScreen
+                                             sampleHandlerQueue:queue
+                                                          error:&add_stream_output_error];
+    if (!add_stream_output_result) {
+      RecoverCapture(generation, "addStreamOutput failed: " +
+                                    NSErrorToString(add_stream_output_error));
+      return;
+    }
+
+    SCStream *old_stream = nil;
+    bool old_stream_started = false;
+    {
+      std::unique_lock<std::mutex> lock(lock_);
+      if (!capture_requested_ || generation != configuration_generation_) {
+        lock.unlock();
+        [new_stream removeStreamOutput:helper type:SCStreamOutputTypeScreen error:nil];
+        return;
+      }
+      if (GetMacPrivacyCaptureState().revision != revision ||
+          current_monitor_index_ != logical_index ||
+          current_stream_id_ != stable_stream_id) {
+        configuration_in_flight_ = false;
+        lock.unlock();
+        [new_stream removeStreamOutput:helper type:SCStreamOutputTypeScreen error:nil];
+        StartOrReconfigureCapturer();
+        return;
+      }
+      if (!refreshed_name.empty() && logical_index >= 0 &&
+          logical_index < static_cast<int>(display_info_list_.size())) {
+        display_info_list_[logical_index].name = refreshed_name;
+      }
+      if (fps_ > 0 && fps_ != capture_fps) {
+        reconfigure_pending_ = true;
+      }
+      if ((width != physical_width || height != physical_height) &&
+          (!applied_configuration_ || config.width != applied_configuration_.width ||
+           config.height != applied_configuration_.height)) {
+        LOG_INFO("Requesting macOS capture at {}x{} for a {}x{} display",
+                 width, height, physical_width, physical_height);
+      }
+      old_stream = stream_;
+      old_stream_started = stream_started_;
+      stream_ = new_stream;
+      stream_started_ = !old_stream || !old_stream_started;
+      stream_display_ = captured_display.displayID;
+      stream_monitor_index_ = logical_index;
+      stream_id_ = stable_stream_id;
+      stream_running_ = false;
+      received_frame_ = false;
+      idle_image_ = nil;
+      applied_configuration_ = nil;
+      suspended_since_ = {};
+      const auto now = Clock::now();
+      capture_attempt_started_ = now;
+      configuration_started_ = now;
+      configuration_in_flight_ = true;
+      if (old_stream) {
+        LOG_INFO("Recreating macOS SCStream for display switch: slot={}, display_id={}, stream='{}', {}x{}",
+                 logical_index, captured_display.displayID, stable_stream_id, width, height);
+      }
+    }
+
+    if (old_stream) {
+      [old_stream removeStreamOutput:helper type:SCStreamOutputTypeScreen error:nil];
+      if (old_stream_started) {
+        [old_stream stopCaptureWithCompletionHandler:^(NSError *stop_error) {
+          if (stop_error) {
+            LOG_WARN("Stopping previous macOS SCStream returned: {}",
+                     NSErrorToString(stop_error));
+          }
+          [helper startPreparedStream:new_stream generation:generation revision:revision
+                             complete:privacy_filter_complete configuration:config];
+        }];
+        return;
+      }
+    }
+
+    auto handler = ^(NSError *error) {
+      [helper configurationFinished:new_stream generation:generation revision:revision
+                            complete:privacy_filter_complete configuration:config error:error];
+    };
+    [new_stream startCaptureWithCompletionHandler:handler];
+  } else {
+    SCStream *source = nil;
+    bool same_config = false;
+    {
+      std::unique_lock<std::mutex> lock(lock_);
+      if (!capture_requested_ || generation != configuration_generation_) return;
+      if (GetMacPrivacyCaptureState().revision != revision ||
+          current_monitor_index_ != logical_index ||
+          current_stream_id_ != stable_stream_id) {
+        configuration_in_flight_ = false;
+        lock.unlock();
+        StartOrReconfigureCapturer();
+        return;
+      }
+      if (!stream_ || !stream_started_ || stream_display_ != captured_display.displayID ||
+          stream_monitor_index_ != logical_index || stream_id_ != stable_stream_id) {
+        configuration_in_flight_ = false;
+        lock.unlock();
+        StartOrReconfigureCapturer();
+        return;
+      }
+      if (!refreshed_name.empty() && logical_index >= 0 &&
+          logical_index < static_cast<int>(display_info_list_.size())) {
+        display_info_list_[logical_index].name = refreshed_name;
+      }
+      config.minimumFrameInterval = CMTimeMake(1, fps_ > 0 ? fps_ : 60);
+      if ((width != physical_width || height != physical_height) &&
+          (!applied_configuration_ || config.width != applied_configuration_.width ||
+           config.height != applied_configuration_.height)) {
+        LOG_INFO("Requesting macOS capture at {}x{} for a {}x{} display",
+                 width, height, physical_width, physical_height);
+      }
+      // Apply configuration before its filter and acknowledge the final update.
+      // Privacy-only toggles do not need a configuration change.
+      const bool same_image_config = applied_configuration_ &&
+          applied_configuration_.width == config.width &&
+          applied_configuration_.height == config.height &&
+          applied_configuration_.showsCursor == config.showsCursor &&
+          applied_configuration_.pixelFormat == config.pixelFormat &&
+          applied_configuration_.queueDepth == config.queueDepth;
+      if (!same_image_config || applied_filter_revision_ != revision) idle_image_ = nil;
+      same_config = same_image_config &&
+          CMTimeCompare(applied_configuration_.minimumFrameInterval, config.minimumFrameInterval) == 0;
+      source = stream_;
+      configuration_started_ = Clock::now();
+      configuration_in_flight_ = true;
+    }
+
     auto finished = ^(NSError* error) {
       [helper configurationFinished:source generation:generation revision:revision
                             complete:privacy_filter_complete configuration:config error:error];
     };
-    // Apply configuration before its filter and acknowledge the final update.
-    // Privacy-only toggles do not need a configuration change.
-    const bool same_image_config = applied_configuration_ &&
-        applied_configuration_.width == config.width &&
-        applied_configuration_.height == config.height &&
-        applied_configuration_.showsCursor == config.showsCursor &&
-        applied_configuration_.pixelFormat == config.pixelFormat &&
-        applied_configuration_.queueDepth == config.queueDepth;
-    if (!same_image_config || applied_filter_revision_ != revision) idle_image_ = nil;
-    const bool same_config = same_image_config &&
-        CMTimeCompare(applied_configuration_.minimumFrameInterval, config.minimumFrameInterval) == 0;
     if (same_config) {
       [source updateContentFilter:filter completionHandler:finished];
     } else {
@@ -878,33 +1070,6 @@ void ScreenCapturerSckImpl::OnShareableContentCreated(SCShareableContent *conten
         else [source updateContentFilter:filter completionHandler:finished];
       }];
     }
-  } else {
-    stream_ = [[SCStream alloc] initWithFilter:filter configuration:config delegate:helper_];
-
-    NSError *add_stream_output_error = nil;
-    dispatch_queue_attr_t queue_attr = dispatch_queue_attr_make_with_qos_class(
-        DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INTERACTIVE, 0);
-    dispatch_queue_t queue = dispatch_queue_create("ScreenCaptureKit.Queue", queue_attr);
-    bool add_stream_output_result = [stream_ addStreamOutput:helper_
-                                                        type:SCStreamOutputTypeScreen
-                                          sampleHandlerQueue:queue
-                                                       error:&add_stream_output_error];
-
-    if (!add_stream_output_result) {
-      lock.unlock();
-      RecoverCapture(generation, "addStreamOutput failed: " +
-                                    NSErrorToString(add_stream_output_error));
-      return;
-    }
-
-    SckHelper* helper = helper_;
-    SCStream* source = stream_;
-    auto handler = ^(NSError *error) {
-      [helper configurationFinished:source generation:generation revision:revision
-                            complete:privacy_filter_complete configuration:config error:error];
-    };
-
-    [stream_ startCaptureWithCompletionHandler:handler];
   }
 }
 
@@ -916,8 +1081,52 @@ void ScreenCapturerSckImpl::RetryPrivacyFilter() {
     helper = helper_;
   }
   // The retained helper safely ignores this callback after Destroy().
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC),
-                 dispatch_get_main_queue(), ^{ [helper privacyCoversChanged:nil]; });
+  [helper schedulePrivacyRetry];
+}
+
+void ScreenCapturerSckImpl::StartPreparedStream(SCStream* source, uint64_t generation,
+                                                uint64_t revision, bool complete,
+                                                SCStreamConfiguration* configuration) {
+  SckHelper *helper = nil;
+  {
+    std::unique_lock<std::mutex> lock(lock_);
+    helper = helper_;
+    if (!capture_requested_ || source != stream_ ||
+        generation != configuration_generation_) {
+      lock.unlock();
+      if (source && helper) {
+        [source removeStreamOutput:helper type:SCStreamOutputTypeScreen error:nil];
+      }
+      return;
+    }
+    if (GetMacPrivacyCaptureState().revision != revision ||
+        stream_monitor_index_ != current_monitor_index_ ||
+        stream_id_ != current_stream_id_) {
+      stream_ = nil;
+      stream_started_ = false;
+      stream_display_ = kCGNullDirectDisplay;
+      stream_monitor_index_ = -1;
+      stream_id_.clear();
+      configuration_in_flight_ = false;
+      reconfigure_pending_ = false;
+      lock.unlock();
+      if (source && helper) {
+        [source removeStreamOutput:helper type:SCStreamOutputTypeScreen error:nil];
+      }
+      StartOrReconfigureCapturer();
+      return;
+    }
+    stream_started_ = true;
+    const auto now = Clock::now();
+    capture_attempt_started_ = now;
+    configuration_started_ = now;
+  }
+  if (!helper || !source) return;
+  auto handler = ^(NSError *error) {
+    [helper configurationFinished:source generation:generation revision:revision
+                          complete:complete configuration:configuration error:error];
+  };
+  [source startCaptureWithCompletionHandler:handler];
 }
 
 void ScreenCapturerSckImpl::ConfigurationFinished(SCStream* source, uint64_t generation,
@@ -925,13 +1134,16 @@ void ScreenCapturerSckImpl::ConfigurationFinished(SCStream* source, uint64_t gen
                                                   SCStreamConfiguration* configuration,
                                                   NSError* error) {
   bool refresh = false;
+  bool delayed_retry = false;
   {
     std::lock_guard lock(lock_);
     if (!capture_requested_ || source != stream_ ||
         generation != configuration_generation_) return;
     configuration_in_flight_ = false;
     const auto current = GetMacPrivacyCaptureState();
-    refresh = reconfigure_pending_ || current.revision != revision;
+    refresh = reconfigure_pending_ || current.revision != revision ||
+              stream_monitor_index_ != current_monitor_index_ ||
+              stream_id_ != current_stream_id_;
     reconfigure_pending_ = false;
     if (!error) {
       stream_running_ = true;
@@ -944,6 +1156,7 @@ void ScreenCapturerSckImpl::ConfigurationFinished(SCStream* source, uint64_t gen
         else
           refresh = true;
       }
+      delayed_retry = !complete;
       refresh = refresh || !complete;
       if (refresh) idle_image_ = nil;
     }
@@ -955,13 +1168,16 @@ void ScreenCapturerSckImpl::ConfigurationFinished(SCStream* source, uint64_t gen
                                   NSErrorToString(error), ClassifyCaptureError(error));
     return;
   }
-  if (refresh) RetryPrivacyFilter();
+  if (delayed_retry) RetryPrivacyFilter();
+  else if (refresh) StartOrReconfigureCapturer();
 }
 
 void ScreenCapturerSckImpl::RecoverCapture(uint64_t generation,
                                           const std::string& reason,
                                           CaptureInterruption cause, SCStream* stopped_stream) {
-  SCStream* old_stream;
+  SCStream* old_stream = nil;
+  SckHelper* old_helper = nil;
+  bool old_stream_started = false;
   {
     std::lock_guard lock(lock_);
     // A stop invalidates the whole stream, including any newer configuration
@@ -970,7 +1186,13 @@ void ScreenCapturerSckImpl::RecoverCapture(uint64_t generation,
         (stopped_stream ? stopped_stream != stream_
                         : generation != configuration_generation_)) return;
     old_stream = stream_;
+    old_stream_started = stream_started_;
+    old_helper = helper_;
     stream_ = nil;
+    stream_started_ = false;
+    stream_display_ = kCGNullDirectDisplay;
+    stream_monitor_index_ = -1;
+    stream_id_.clear();
     stream_running_ = received_frame_ = false;
     idle_image_ = nil;
     configuration_in_flight_ = reconfigure_pending_ = false;
@@ -1008,7 +1230,12 @@ void ScreenCapturerSckImpl::RecoverCapture(uint64_t generation,
       }
     }
   }
-  [old_stream stopCaptureWithCompletionHandler:nil];
+  if (old_stream && old_helper) {
+    [old_stream removeStreamOutput:old_helper type:SCStreamOutputTypeScreen error:nil];
+  }
+  if (old_stream && old_stream_started) {
+    [old_stream stopCaptureWithCompletionHandler:nil];
+  }
 }
 
 static void DeliverPixelBuffer(const ScreenCapturer::cb_desktop_data& callback,
@@ -1056,10 +1283,12 @@ bool ScreenCapturerSckImpl::CheckCaptureHealth(uint64_t session) {
       failure = "ScreenCaptureKit frame updates remained suspended";
     } else if (stream_running_ && !configuration_in_flight_ && !awaiting_recovery_filter_ &&
                idle_image_ && now - last_delivery_ >= kIdleRefreshInterval &&
+               stream_monitor_index_ == current_monitor_index_ &&
+               !stream_id_.empty() && stream_id_ == current_stream_id_ &&
                applied_filter_revision_ == GetMacPrivacyCaptureState().revision) {
       image = idle_image_;
       callback = _on_data;
-      stream_id = current_stream_id_;
+      stream_id = stream_id_;
       last_delivery_ = now;
     }
   }
@@ -1121,9 +1350,13 @@ void ScreenCapturerSckImpl::OnNewCVPixelBuffer(SCStream* source,
     if (!_on_data || !capture_requested_ || source != stream_ || awaiting_recovery_filter_) {
       return;
     }
-    stream_id = ResolveDisplayStreamId(current_stream_id_.c_str(),
+    if (stream_monitor_index_ != current_monitor_index_ ||
+        stream_id_.empty() || stream_id_ != current_stream_id_) {
+      return;
+    }
+    stream_id = ResolveDisplayStreamId(stream_id_.c_str(),
                                        display_info_list_.size(),
-                                       current_monitor_index_);
+                                       stream_monitor_index_);
     if (stream_id.empty()) {
       if (!invalid_stream_id_logged_) {
         LOG_ERROR("Dropping macOS frames without a registered stream id, "
@@ -1158,13 +1391,17 @@ void ScreenCapturerSckImpl::OnNewCVPixelBuffer(SCStream* source,
 }
 
 void ScreenCapturerSckImpl::StartOrReconfigureCapturer() {
-  SckHelper *local_helper;
+  SckHelper *local_helper = nil;
   uint64_t generation;
   uint64_t revision;
   {
     std::lock_guard lock(lock_);
     if (!capture_requested_ || recovery_pending_) return;
     if (configuration_in_flight_) { reconfigure_pending_ = true; return; }
+    if (!helper_) {
+      LOG_ERROR("Cannot reconfigure capturer: helper is null");
+      return;
+    }
     // Include content enumeration in the in-flight operation so screen-change
     // notifications cannot keep superseding a slow request while locked.
     configuration_in_flight_ = true;
@@ -1173,10 +1410,6 @@ void ScreenCapturerSckImpl::StartOrReconfigureCapturer() {
     local_helper = helper_;
     generation = ++configuration_generation_;
     revision = GetMacPrivacyCaptureState().revision;
-  }
-  if (!local_helper) {
-    LOG_ERROR("Cannot reconfigure capturer: helper is null");
-    return;
   }
 
   if (!CGPreflightScreenCaptureAccess()) {
@@ -1196,7 +1429,7 @@ void ScreenCapturerSckImpl::StartOrReconfigureCapturer() {
 @implementation SckHelper {
   // This lock is to prevent the capturer being destroyed while an instance
   // method is still running on another thread.
-  std::mutex _capturer_lock;
+  std::shared_mutex _capturer_lock;
   ScreenCapturerSckImpl *_capturer;
   dispatch_queue_t _completion_queue;
 }
@@ -1216,15 +1449,24 @@ void ScreenCapturerSckImpl::StartOrReconfigureCapturer() {
 }
 
 - (void)privacyCoversChanged:(NSNotification*)notification {
-  std::lock_guard<std::mutex> lock(_capturer_lock);
-  if (_capturer) _capturer->CaptureConfigurationChanged();
+  dispatch_async(_completion_queue, ^{
+    std::shared_lock<std::shared_mutex> lock(self->_capturer_lock);
+    if (self->_capturer) self->_capturer->CaptureConfigurationChanged();
+  });
+}
+- (void)schedulePrivacyRetry {
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC),
+                 _completion_queue, ^{
+    std::shared_lock<std::shared_mutex> lock(self->_capturer_lock);
+    if (self->_capturer) self->_capturer->CaptureConfigurationChanged();
+  });
 }
 - (void)scheduleHealthCheck:(uint64_t)session {
   // Use the completion queue rather than the UI queue: capture recovery must
   // also progress while the app is in the background or the screen is locked.
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC),
                  _completion_queue, ^{
-    std::lock_guard<std::mutex> lock(self->_capturer_lock);
+    std::shared_lock<std::shared_mutex> lock(self->_capturer_lock);
     if (self->_capturer && self->_capturer->CheckCaptureHealth(session))
       [self scheduleHealthCheck:session];
   });
@@ -1233,8 +1475,18 @@ void ScreenCapturerSckImpl::StartOrReconfigureCapturer() {
   // Defer until the mode switch has completed, then fetch fresh SCDisplay
   // geometry and update the stream's pixel dimensions and input bounds.
   dispatch_async(_completion_queue, ^{
-    std::lock_guard<std::mutex> lock(self->_capturer_lock);
+    std::shared_lock<std::shared_mutex> lock(self->_capturer_lock);
     if (self->_capturer) self->_capturer->ScreenParametersChanged();
+  });
+}
+- (void)startPreparedStream:(SCStream*)stream generation:(uint64_t)generation
+                   revision:(uint64_t)revision complete:(BOOL)complete
+              configuration:(SCStreamConfiguration*)configuration {
+  dispatch_async(_completion_queue, ^{
+    std::shared_lock<std::shared_mutex> lock(self->_capturer_lock);
+    if (self->_capturer)
+      self->_capturer->StartPreparedStream(stream, generation, revision, complete,
+                                           configuration);
   });
 }
 - (void)configurationFinished:(SCStream*)stream generation:(uint64_t)generation
@@ -1246,7 +1498,7 @@ void ScreenCapturerSckImpl::StartOrReconfigureCapturer() {
   // The block retains this helper; releaseCapturer revokes queued callbacks
   // before the C++ capturer is destroyed.
   dispatch_async(_completion_queue, ^{
-    std::lock_guard<std::mutex> lock(self->_capturer_lock);
+    std::shared_lock<std::shared_mutex> lock(self->_capturer_lock);
     if (self->_capturer)
       self->_capturer->ConfigurationFinished(stream, generation, revision, complete,
                                              configuration, error);
@@ -1255,7 +1507,7 @@ void ScreenCapturerSckImpl::StartOrReconfigureCapturer() {
 - (void)onShareableContentCreated:(SCShareableContent *)content generation:(uint64_t)generation
                        revision:(uint64_t)revision error:(NSError*)error {
   dispatch_async(_completion_queue, ^{
-    std::lock_guard<std::mutex> lock(self->_capturer_lock);
+    std::shared_lock<std::shared_mutex> lock(self->_capturer_lock);
     if (self->_capturer)
       self->_capturer->OnShareableContentCreated(content, generation, revision, error);
   });
@@ -1276,7 +1528,7 @@ void ScreenCapturerSckImpl::StartOrReconfigureCapturer() {
       attachment, (__bridge CFStringRef)SCStreamFrameInfoStatus);
   if (!status) return;
 
-  std::lock_guard<std::mutex> lock(_capturer_lock);
+  std::shared_lock<std::shared_mutex> lock(_capturer_lock);
   if (!_capturer) return;
   // Status-only buffers may have no image. Observe suspension before asking
   // for a pixel buffer; ordinary idle frames must not trigger recovery.
@@ -1297,13 +1549,13 @@ void ScreenCapturerSckImpl::StartOrReconfigureCapturer() {
 
 - (void)releaseCapturer {
   [NSNotificationCenter.defaultCenter removeObserver:self];
-  std::lock_guard<std::mutex> lock(_capturer_lock);
+  std::unique_lock<std::shared_mutex> lock(_capturer_lock);
   _capturer = nullptr;
 }
 
 - (void)stream:(SCStream*)stream didStopWithError:(NSError*)error {
   dispatch_async(_completion_queue, ^{
-    std::lock_guard<std::mutex> lock(self->_capturer_lock);
+    std::shared_lock<std::shared_mutex> lock(self->_capturer_lock);
     if (self->_capturer) self->_capturer->CaptureStopped(stream, error);
   });
 }
